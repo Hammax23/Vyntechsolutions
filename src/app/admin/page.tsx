@@ -1012,12 +1012,8 @@ export default function AdminPage() {
               setSelectedPosition(null);
               setActiveSection("client_invoices");
             }}
-            onOpenTeamProgress={(projectId) => {
-              try {
-                sessionStorage.setItem("vyntech-open-workflow-project", projectId);
-              } catch {
-                /* ignore */
-              }
+            onOpenTeamProgress={() => {
+              // Team Progress boards are separate from Project Manager — only switch section.
               goSection("workflow");
             }}
           />

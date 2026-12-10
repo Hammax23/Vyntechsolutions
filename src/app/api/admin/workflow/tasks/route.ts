@@ -13,7 +13,7 @@ const PRIORITIES = new Set(["low", "medium", "high"]);
 const includeTask = {
   createdBy: { select: { id: true, name: true, color: true } },
   assignedTo: { select: { id: true, name: true, color: true } },
-  project: { select: { id: true, projectName: true } },
+  project: { select: { id: true, projectName: true, source: true } },
   attachments: {
     include: { uploadedBy: { select: { id: true, name: true } } },
     orderBy: { createdAt: "asc" as const },
@@ -53,6 +53,8 @@ async function parseAssignBody(request: NextRequest): Promise<{
   priority: string;
   status: string;
   projectId: string;
+  /** When "team_progress", only Team Progress boards may be linked (not Project Manager). */
+  boardScope: string;
   files: File[];
 }> {
   const contentType = request.headers.get("content-type") || "";
@@ -73,6 +75,7 @@ async function parseAssignBody(request: NextRequest): Promise<{
       priority: String(form.get("priority") || "medium"),
       status: String(form.get("status") || "todo"),
       projectId: String(form.get("projectId") || "").trim(),
+      boardScope: String(form.get("boardScope") || "").trim(),
       files,
     };
   }
@@ -87,6 +90,7 @@ async function parseAssignBody(request: NextRequest): Promise<{
     priority: String(body.priority || "medium"),
     status: String(body.status || "todo"),
     projectId: String(body.projectId || "").trim(),
+    boardScope: String(body.boardScope || "").trim(),
     files: [],
   };
 }
@@ -112,24 +116,36 @@ export async function POST(request: NextRequest) {
 
     let projectId: string | null = null;
     let onTeam = true;
+    let projectSource: string | null = null;
     if (parsed.projectId) {
       const project = await prisma.project.findUnique({
         where: { id: parsed.projectId },
-        select: { id: true, projectName: true },
+        select: { id: true, projectName: true, source: true },
       });
       if (!project) {
         return NextResponse.json({ error: "Project not found" }, { status: 400 });
       }
+      if (parsed.boardScope === "team_progress" && project.source !== "team_progress") {
+        return NextResponse.json(
+          { error: "Team Progress can only link its own projects (not Project Manager)" },
+          { status: 400 }
+        );
+      }
       projectId = project.id;
-      const membership = await prisma.projectTeamMember.findUnique({
-        where: {
-          projectId_staffUserId: {
-            projectId: project.id,
-            staffUserId: assignee.id,
+      projectSource = project.source;
+      if (project.source === "team_progress") {
+        onTeam = true;
+      } else {
+        const membership = await prisma.projectTeamMember.findUnique({
+          where: {
+            projectId_staffUserId: {
+              projectId: project.id,
+              staffUserId: assignee.id,
+            },
           },
-        },
-      });
-      onTeam = Boolean(membership);
+        });
+        onTeam = Boolean(membership);
+      }
     }
 
     const creator = await ensureAdminWorkflowCreator();
@@ -181,7 +197,8 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    if (projectId) {
+    // Activity log is Project Manager history — skip for Team Progress boards.
+    if (projectId && projectSource !== "team_progress") {
       const note = onTeam
         ? `Work assigned to ${assignee.name}: ${parsed.title}`
         : `Work assigned to ${assignee.name} (not on project team): ${parsed.title}`;

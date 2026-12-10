@@ -63,9 +63,11 @@ async function readCreatePayload(request: NextRequest): Promise<{
 }
 
 // GET all projects with related data (+ lazy workflow seed)
+// Team Progress–only boards are excluded (they live under /api/admin/workflow/board-projects).
 export async function GET() {
   try {
     const projects = await prisma.project.findMany({
+      where: { source: "project_manager" },
       include: projectInclude,
       orderBy: { createdAt: "desc" },
     });

@@ -46,8 +46,8 @@ export default function PmTeamTab({ pm }: Props) {
           </p>
           <p className="pm-check-num text-[11px] mt-0.5">
             Roster for <span className="text-white/70">Assigned work</span> that goes
-            to Team Progress / employee workflow. Quick checklist items live under
-            Internal tasks.
+            to the employee workflow board. Team Progress keeps its own separate
+            projects. Quick checklist items live under Internal tasks.
           </p>
         </div>
         <button

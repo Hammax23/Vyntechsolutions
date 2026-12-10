@@ -1037,6 +1037,23 @@
   --tw-ring-color: #0f172a !important;
 }
 
+/* Team Progress — all action buttons black / white */
+[data-admin-theme="light"] .admin-team-progress .tp-btn {
+  background-color: #0f172a !important;
+  border-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+[data-admin-theme="light"] .admin-team-progress .tp-btn:hover {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+[data-admin-theme="light"] .tp-staff-dir {
+  background: #ffffff !important;
+  border-color: #e2e8f0 !important;
+}
+
 /* Client invoices — action bar matches admin light shell (not dark strip + white pills) */
 .admin-client-invoices .ci-toolbar {
   background: rgba(10, 10, 26, 0.92);

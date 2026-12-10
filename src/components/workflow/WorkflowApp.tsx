@@ -93,7 +93,7 @@ function cellClass(percent: number | null, isDark: boolean) {
   if (tone === "empty") return isDark ? "bg-white/[0.04] border-white/10" : "bg-slate-50 border-slate-200";
   if (tone === "zero") return isDark ? "bg-white/10 border-white/15" : "bg-slate-200 border-slate-300";
   if (tone === "low") return "bg-amber-400/40 border-amber-400/50";
-  if (tone === "mid") return "bg-[#0055FF]/45 border-[#00B4FF]/50";
+  if (tone === "mid") return isDark ? "bg-white/35 border-white/45" : "bg-slate-500/45 border-slate-500/50";
   return "bg-emerald-500/45 border-emerald-400/50";
 }
 
@@ -126,7 +126,9 @@ function TimingMeter({
 }) {
   const accent =
     tone === "work"
-      ? "bg-[#0055FF]"
+      ? isDark
+        ? "bg-white"
+        : "bg-slate-900"
       : tone === "hold"
         ? "bg-amber-500"
         : tone === "info"
@@ -288,9 +290,7 @@ const TaskCard = memo(function TaskCard({
           href={t.workLink}
           target="_blank"
           rel="noopener noreferrer"
-          className={`inline-flex items-center gap-1.5 text-xs font-medium break-all ${
-            isDark ? "text-[#7EB6FF] hover:text-[#A8CFFF]" : "text-[#0055FF] hover:text-[#003FCC]"
-          }`}
+          className={`inline-flex items-center gap-1.5 text-xs font-medium break-all ${ui.link}`}
           title={t.workLink}
         >
           <svg className="w-3.5 h-3.5 shrink-0 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
@@ -350,7 +350,7 @@ const TaskCard = memo(function TaskCard({
                 type="button"
                 disabled={uploading || attachments.length >= MAX_ATTACHMENTS_PER_TASK}
                 onClick={() => fileRef.current?.click()}
-                className="text-[10px] text-[#0055FF] hover:underline disabled:opacity-50"
+                className={`text-[10px] ${ui.link} disabled:opacity-50`}
               >
                 {uploading ? "Uploading…" : "Add files"}
               </button>
@@ -374,14 +374,14 @@ const TaskCard = memo(function TaskCard({
                   href={`${attachmentBase}?id=${encodeURIComponent(a.id)}&open=1`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[10px] text-[#0055FF] hover:underline shrink-0"
+                  className={`text-[10px] ${ui.link} shrink-0`}
                 >
                   Open
                 </a>
                 <a
                   href={`${attachmentBase}?id=${encodeURIComponent(a.id)}`}
                   download={a.fileName}
-                  className="text-[10px] text-[#0055FF] hover:underline shrink-0"
+                  className={`text-[10px] ${ui.link} shrink-0`}
                 >
                   Download
                 </a>
@@ -409,7 +409,7 @@ const TaskCard = memo(function TaskCard({
           <button
             type="button"
             onClick={() => setDetailsOpen((v) => !v)}
-            className="text-[10px] text-[#0055FF] hover:underline ml-auto"
+            className={`text-[10px] ${ui.link} ml-auto`}
           >
             {detailsOpen ? "Hide" : "Date / project"}
           </button>
@@ -488,7 +488,7 @@ const TaskCard = memo(function TaskCard({
               type="button"
               onClick={() => onPatch(t.id, { status: s })}
               className={`text-[10px] px-2 py-1 rounded-md transition ${
-                t.status === s ? "bg-[#0055FF] text-white shadow-sm" : `${ui.btnGhost}`
+                t.status === s ? ui.btnActive : `${ui.btnGhost}`
               }`}
             >
               {STATUS_LABEL[s]}
@@ -697,7 +697,7 @@ export default function WorkflowApp({
     setForm((prev) => {
       if (prev.projectId && list.some((p) => p.id === prev.projectId)) return prev;
       if (list.length === 1) return { ...prev, projectId: list[0].id };
-      return prev;
+      return { ...prev, projectId: "" };
     });
     setProjectFilter((prev) => {
       if (prev === "all") return prev;
@@ -849,7 +849,7 @@ export default function WorkflowApp({
     if (!form.projectId) {
       setMessage(
         projects.length === 0
-          ? "Ask admin to add you to a project team first"
+          ? "Ask admin to add a Team Progress project first"
           : "Select a project"
       );
       return;
@@ -1094,8 +1094,8 @@ export default function WorkflowApp({
               <span
                 className={`text-[11px] px-2 py-1 rounded-full border ${
                   isDark
-                    ? "border-sky-500/40 text-sky-300 bg-sky-500/10"
-                    : "border-sky-500/40 text-sky-800 bg-sky-50"
+                    ? "border-white/30 text-white/80 bg-white/10"
+                    : "border-slate-300 text-slate-800 bg-slate-100"
                 }`}
               >
                 View only
@@ -1192,7 +1192,7 @@ export default function WorkflowApp({
                     className={`h-9 sm:h-10 rounded-md text-[11px] border ${cellClass(
                       monthDays[key]?.percent ?? null,
                       isDark
-                    )} ${date === key ? "ring-2 ring-[#00B4FF]" : ""} ${isWeekendKey(key) ? "opacity-70" : ""}`}
+                    )} ${date === key ? ui.ringDay : ""} ${isWeekendKey(key) ? "opacity-70" : ""}`}
                   >
                     {Number(key.slice(8))}
                     {monthDays[key]?.total ? (
@@ -1206,16 +1206,16 @@ export default function WorkflowApp({
             </div>
           </div>
 
-          <div className="bg-[#0055FF]/12 border border-[#00B4FF]/25 rounded-xl p-3 sm:p-4 text-sm space-y-2">
+          <div className={`${ui.dayPanel} rounded-xl p-3 sm:p-4 text-sm space-y-2`}>
             <p className={`text-xs uppercase tracking-wide ${ui.muted}`}>Selected day</p>
             <p className="font-semibold leading-snug text-sm sm:text-base">{formatDay(date)}</p>
             <div className={`h-2 rounded-full overflow-hidden ${ui.progress}`}>
               <div
-                className="h-full rounded-full bg-gradient-to-r from-[#0055FF] to-[#00B4FF] transition-all duration-500"
+                className={`h-full rounded-full ${ui.progressFill} transition-all duration-500`}
                 style={{ width: `${percent ?? 0}%` }}
               />
             </div>
-            <p className="text-[#0055FF] text-lg font-bold">{percent === null ? "No tasks yet" : `${percent}%`}</p>
+            <p className={`${ui.dayStat} text-lg font-bold`}>{percent === null ? "No tasks yet" : `${percent}%`}</p>
             <p className={`text-xs ${ui.muted}`}>
               {done}/{mine.length} assigned complete
             </p>
@@ -1228,8 +1228,8 @@ export default function WorkflowApp({
               className={`shrink-0 rounded-lg px-3 py-2.5 text-sm border ${
                 message.startsWith("New task") || message.includes("new tasks in Inbox")
                   ? isDark
-                    ? "bg-[#0055FF]/20 border-[#00B4FF]/40 text-white"
-                    : "bg-sky-50 border-sky-300 text-sky-900"
+                    ? "bg-white/10 border-white/25 text-white"
+                    : "bg-slate-900 text-white border-slate-900"
                   : `${ui.card} border`
               }`}
             >
@@ -1251,7 +1251,7 @@ export default function WorkflowApp({
           <div className="flex flex-wrap gap-2 items-center shrink-0 pt-0.5">
             <button
               onClick={() => setTab("board")}
-              className={`px-3 py-2 text-sm rounded-lg transition ${tab === "board" ? "bg-[#0055FF] text-white shadow" : ui.navIdle}`}
+              className={`px-3 py-2 text-sm rounded-lg transition ${tab === "board" ? ui.btnActive : ui.navIdle}`}
             >
               Day board
             </button>
@@ -1259,9 +1259,9 @@ export default function WorkflowApp({
               onClick={openInbox}
               className={`relative px-3 py-2 text-sm rounded-lg transition ${
                 tab === "inbox"
-                  ? "bg-[#0055FF] text-white shadow"
+                  ? ui.btnActive
                   : unreadCount > 0
-                    ? `${ui.navIdle} border-2 border-[#00B4FF]`
+                    ? `${ui.navIdle} border-2 border-slate-900`
                     : ui.navIdle
               }`}
             >
@@ -1269,7 +1269,11 @@ export default function WorkflowApp({
               {unreadCount > 0 ? (
                 <span
                   className={`ml-1.5 inline-flex min-w-[1.25rem] justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    tab === "inbox" ? "bg-white/25 text-white" : "bg-[#0055FF] text-white animate-pulse"
+                    tab === "inbox"
+                      ? isDark
+                        ? "bg-black/20 text-[#030014]"
+                        : "bg-white/25 text-white"
+                      : "bg-slate-900 text-white animate-pulse"
                   }`}
                 >
                   {unreadCount}
@@ -1319,7 +1323,7 @@ export default function WorkflowApp({
                   <div key={t.id} className="space-y-1">
                     <button
                       type="button"
-                      className="text-[11px] text-[#0055FF] hover:underline"
+                      className={`text-[11px] ${ui.link}`}
                       onClick={() => {
                         setDate(t.workDate);
                         setTab("board");
@@ -1356,7 +1360,7 @@ export default function WorkflowApp({
                 <button
                   type="button"
                   onClick={() => titleRef.current?.focus()}
-                  className="inline-flex px-4 py-2 rounded-lg bg-gradient-to-r from-[#0055FF] to-[#00B4FF] text-white text-sm"
+                  className={`inline-flex px-4 py-2 rounded-lg text-sm ${ui.btnPrimary}`}
                 >
                   Create a task
                 </button>
@@ -1373,7 +1377,7 @@ export default function WorkflowApp({
                       type="button"
                       onClick={() => setFocusCol(col)}
                       className={`shrink-0 px-2.5 py-1.5 rounded-lg text-[11px] font-medium whitespace-nowrap transition ${
-                        focusCol === col ? "bg-[#0055FF] text-white" : ui.navIdle
+                        focusCol === col ? ui.btnActive : ui.navIdle
                       }`}
                     >
                       {STATUS_LABEL[col]} ({byColumn[col].length})
@@ -1483,7 +1487,7 @@ export default function WorkflowApp({
               disabled={projects.length === 0}
             >
               <option value="" className={ui.option}>
-                {projects.length === 0 ? "No projects assigned" : "Select project"}
+                {projects.length === 0 ? "No Team Progress projects" : "Select project"}
               </option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id} className={ui.option}>
@@ -1493,7 +1497,7 @@ export default function WorkflowApp({
             </select>
             {projects.length === 0 ? (
               <p className={`${ui.faint} text-[11px] mt-1.5 leading-snug`}>
-                Ask admin to add you on Project Manager → Team before creating tasks.
+                Ask admin to add a Team Progress project first (Active projects panel).
               </p>
             ) : null}
           </div>
@@ -1564,7 +1568,7 @@ export default function WorkflowApp({
               <label className={`block ${ui.muted} text-xs`}>
                 Attachments
                 {pendingFiles.length > 0 ? (
-                  <span className="ml-1 text-[#0055FF] font-medium">· {pendingFiles.length}</span>
+                  <span className={`ml-1 font-medium ${ui.dayStat}`}>· {pendingFiles.length}</span>
                 ) : null}
               </label>
               {pendingFiles.length > 0 ? (
@@ -1619,7 +1623,7 @@ export default function WorkflowApp({
                         // eslint-disable-next-line @next/next/no-img-element
                         <img src={item.previewUrl} alt="" className="w-full h-full object-cover" />
                       ) : (
-                        <span className="text-[9px] font-semibold text-[#0055FF]">{fileExtLabel(item.file.name)}</span>
+                        <span className={`text-[9px] font-semibold ${ui.dayStat}`}>{fileExtLabel(item.file.name)}</span>
                       )}
                     </div>
                     <div className="min-w-0 flex-1">
@@ -1649,7 +1653,7 @@ export default function WorkflowApp({
             type="button"
             disabled={saving || !form.projectId || !form.workLink.trim() || projects.length === 0}
             onClick={() => void createTask()}
-            className="w-full py-2.5 rounded-lg bg-gradient-to-r from-[#0055FF] to-[#00B4FF] text-white text-sm font-medium disabled:opacity-50 hover:opacity-95 hover:shadow-lg hover:shadow-blue-500/20 transition"
+            className={`w-full py-2.5 rounded-lg text-sm ${ui.btnPrimary}`}
           >
             {saving ? "Saving…" : "Create task"}
           </button>

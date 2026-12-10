@@ -61,7 +61,7 @@ export async function GET(request: NextRequest) {
         priority: true,
         assignedToId: true,
         projectId: true,
-        project: { select: { id: true, projectName: true } },
+        project: { select: { id: true, projectName: true, source: true } },
         assignedTo: { select: { id: true, name: true, color: true } },
       },
       orderBy: [{ createdAt: "desc" }],
@@ -106,12 +106,16 @@ export async function GET(request: NextRequest) {
 
     const projectMap = new Map<string, ProjectBucket>();
     for (const t of todayTasks) {
-      const key = t.projectId || "__none__";
+      // Team Progress isolation: never surface Project Manager boards here.
+      const isTpBoard = t.project?.source === "team_progress";
+      const projectId = isTpBoard ? t.projectId : null;
+      const projectName = isTpBoard ? t.project!.projectName : "No project";
+      const key = projectId || "__none__";
       let bucket = projectMap.get(key);
       if (!bucket) {
         bucket = {
-          projectId: t.projectId,
-          projectName: t.project?.projectName || "No project",
+          projectId,
+          projectName,
           total: 0,
           done: 0,
           inProgress: 0,

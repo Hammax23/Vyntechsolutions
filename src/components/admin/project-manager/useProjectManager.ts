@@ -19,7 +19,6 @@ import { getClientUpdateTemplate } from "@/lib/admin/project-client-update-templ
 import { todayKey } from "@/lib/workflow-progress";
 import { computePmBoardStats } from "./PmPipelineBoard";
 import {
-  WORKFLOW_PROJECT_STORAGE_KEY,
   type AdminProject,
   type ClientUpdateHistoryItem,
   type ClientUpdateViewRecord,
@@ -919,13 +918,8 @@ const syncSpentFromPayments = async () => {
 };
 
 const openInTeamProgress = () => {
-  if (!selectedId) return;
-  try {
-    sessionStorage.setItem(WORKFLOW_PROJECT_STORAGE_KEY, selectedId);
-  } catch {
-    /* ignore */
-  }
-  onOpenTeamProgress?.(selectedId);
+  // Team Progress owns its own boards — do not inject this PM project into that module.
+  onOpenTeamProgress?.(selectedId || "");
 };
 
 const loadPaymentInvoices = useCallback(async (projectId: string) => {

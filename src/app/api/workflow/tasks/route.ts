@@ -88,30 +88,23 @@ async function parseCreateBody(request: NextRequest): Promise<{
   };
 }
 
-async function assertAssigneeOnProject(projectId: string, assigneeId: string) {
+async function assertAssigneeOnProject(projectId: string, _assigneeId: string) {
   const project = await prisma.project.findUnique({
     where: { id: projectId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, source: true },
   });
   if (!project) {
     return { error: "Project not found", status: 400 as const };
   }
-  if (project.status === "completed" || project.status === "on_hold") {
-    return { error: "Project is not active", status: 400 as const };
-  }
-  const membership = await prisma.projectTeamMember.findUnique({
-    where: {
-      projectId_staffUserId: {
-        projectId: project.id,
-        staffUserId: assigneeId,
-      },
-    },
-  });
-  if (!membership) {
+  // Daily Progress only links Team Progress boards — never Project Manager.
+  if (project.source !== "team_progress") {
     return {
-      error: "Assignee must be on this project team",
+      error: "Use a Team Progress project (Project Manager boards are separate)",
       status: 400 as const,
     };
+  }
+  if (project.status === "completed" || project.status === "on_hold") {
+    return { error: "Project is not active", status: 400 as const };
   }
   return { projectId: project.id };
 }

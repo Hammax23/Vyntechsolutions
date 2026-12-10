@@ -305,7 +305,7 @@ export function mapTask(t: {
   blockedMs?: number;
   createdBy?: { id: string; name: string; color: string };
   assignedTo?: { id: string; name: string; color: string };
-  project?: { id: string; projectName: string } | null;
+  project?: { id: string; projectName: string; source?: string | null } | null;
   attachments?: Array<{
     id: string;
     taskId: string;
@@ -344,7 +344,11 @@ export function mapTask(t: {
     assignedToId: t.assignedToId,
     projectId: t.projectId ?? t.project?.id ?? null,
     project: t.project
-      ? { id: t.project.id, name: t.project.projectName }
+      ? {
+          id: t.project.id,
+          name: t.project.projectName,
+          source: t.project.source || "project_manager",
+        }
       : null,
     createdAt: t.createdAt.toISOString(),
     updatedAt: t.updatedAt.toISOString(),

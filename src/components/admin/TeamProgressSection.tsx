@@ -24,7 +24,7 @@ type Task = {
   status: string;
   priority: string;
   projectId?: string | null;
-  project?: { id: string; name: string } | null;
+  project?: { id: string; name: string; source?: string } | null;
   createdBy?: { name: string };
   attachments?: TaskAttachment[];
   timing?: {
@@ -36,7 +36,14 @@ type Task = {
   };
 };
 
-type ProjectOption = { id: string; projectName: string };
+type ProjectOption = {
+  id: string;
+  projectName: string;
+  source?: "team_progress" | "project_manager";
+  isActive?: boolean;
+  openToday?: number;
+  taskCount?: number;
+};
 
 type TodayByProject = {
   projectId: string | null;
@@ -137,6 +144,10 @@ export default function TeamProgressSection() {
     projectId: "",
   });
   const [projectOptions, setProjectOptions] = useState<ProjectOption[]>([]);
+  const [runningProjects, setRunningProjects] = useState<ProjectOption[]>([]);
+  const [teamBoards, setTeamBoards] = useState<ProjectOption[]>([]);
+  const [newBoardName, setNewBoardName] = useState("");
+  const [creatingBoard, setCreatingBoard] = useState(false);
   const [assignFiles, setAssignFiles] = useState<AssignPendingFile[]>([]);
   const assignFileRef = useRef<HTMLInputElement>(null);
   const assignFilesRef = useRef<AssignPendingFile[]>([]);
@@ -217,18 +228,13 @@ export default function TeamProgressSection() {
   }, []);
 
   useEffect(() => {
+    // Clear any legacy PM → Team Progress project handoff. Modules stay isolated.
     try {
-      const id = sessionStorage.getItem(WORKFLOW_PROJECT_STORAGE_KEY);
-      if (!id) return;
       sessionStorage.removeItem(WORKFLOW_PROJECT_STORAGE_KEY);
-      setFocusProjectId(id);
-      setExpandedTodayProject(id);
-      setTaskForm((prev) => ({ ...prev, projectId: id }));
-      showToast("Filtered to project from Project Manager", "info");
     } catch {
       /* ignore */
     }
-  }, [showToast]);
+  }, []);
 
   useEffect(
     () => () => {
@@ -246,16 +252,92 @@ export default function TeamProgressSection() {
   }, []);
 
   const loadProjectOptions = useCallback(async () => {
-    const res = await fetch("/api/admin/projects", { cache: "no-store" });
+    const res = await fetch("/api/admin/workflow/board-projects", { cache: "no-store" });
     if (!res.ok) return false;
     const data = await res.json();
-    const list = ((data.projects || []) as { id: string; projectName: string }[]).map((p) => ({
-      id: p.id,
-      projectName: p.projectName,
-    }));
-    setProjectOptions(list);
+    const options = (data.options || []) as ProjectOption[];
+    const running = (data.running || []) as ProjectOption[];
+    const boards = (data.teamBoards || []) as ProjectOption[];
+    setProjectOptions(options);
+    setRunningProjects(running);
+    setTeamBoards(boards);
     return true;
   }, []);
+
+  const createBoardProject = useCallback(async () => {
+    const name = newBoardName.trim();
+    if (!name) {
+      showToast("Project name likho", "error");
+      return;
+    }
+    setCreatingBoard(true);
+    try {
+      const res = await fetch("/api/admin/workflow/board-projects", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ projectName: name }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Project create nahi hua", "error");
+        return;
+      }
+      setNewBoardName("");
+      setTaskForm((prev) => ({ ...prev, projectId: data.project?.id || prev.projectId }));
+      await loadProjectOptions();
+      showToast(`“${name}” Team Progress pe add ho gaya`, "success");
+    } finally {
+      setCreatingBoard(false);
+    }
+  }, [newBoardName, loadProjectOptions, showToast]);
+
+  const setBoardActive = useCallback(
+    async (id: string, isActive: boolean) => {
+      const res = await fetch("/api/admin/workflow/board-projects", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, isActive }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Update failed", "error");
+        return;
+      }
+      if (!isActive && taskForm.projectId === id) {
+        setTaskForm((prev) => ({ ...prev, projectId: "" }));
+      }
+      await loadProjectOptions();
+      showToast(isActive ? "Project activated" : "Project paused", "success");
+    },
+    [loadProjectOptions, showToast, taskForm.projectId]
+  );
+
+  const deleteBoardProject = useCallback(
+    async (id: string, name: string) => {
+      const ok = window.confirm(
+        `Delete “${name}”?\n\nTasks linked to this board will stay, but the project link will be removed.`
+      );
+      if (!ok) return;
+      const res = await fetch(`/api/admin/workflow/board-projects?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        showToast(data.error || "Delete failed", "error");
+        return;
+      }
+      if (taskForm.projectId === id) {
+        setTaskForm((prev) => ({ ...prev, projectId: "" }));
+      }
+      if (focusProjectId === id) {
+        setFocusProjectId(null);
+        setExpandedTodayProject(null);
+      }
+      await loadProjectOptions();
+      showToast(`“${name}” deleted`, "success");
+    },
+    [loadProjectOptions, showToast, taskForm.projectId, focusProjectId]
+  );
 
   const loadOverview = useCallback(async (y = yearRef.current, m = monthRef.current) => {
     const seq = ++overviewSeq.current;
@@ -493,6 +575,7 @@ export default function TeamProgressSection() {
       fd.append("workDate", taskForm.workDate);
       fd.append("priority", taskForm.priority);
       if (taskForm.projectId) fd.append("projectId", taskForm.projectId);
+      fd.append("boardScope", "team_progress");
       for (const item of assignFiles) fd.append("files", item.file);
 
       const res = await fetch("/api/admin/workflow/tasks", {
@@ -601,8 +684,9 @@ export default function TeamProgressSection() {
   const dayTasksByProject = useMemo(() => {
     const map = new Map<string, { key: string; name: string; tasks: Task[] }>();
     for (const t of dayTasks) {
-      const key = t.projectId || "__none__";
-      const name = t.project?.name || "No project";
+      const isTp = t.project?.source === "team_progress";
+      const key = isTp && t.projectId ? t.projectId : "__none__";
+      const name = isTp && t.project?.name ? t.project.name : "No project";
       let bucket = map.get(key);
       if (!bucket) {
         bucket = { key, name, tasks: [] };
@@ -653,6 +737,15 @@ export default function TeamProgressSection() {
 
   const input =
     "pm-field";
+
+  /** Team Progress actions — black bg / white text (light admin). */
+  const tpBtn =
+    "tp-btn inline-flex items-center justify-center rounded-lg bg-slate-900 text-white border border-slate-900 font-medium hover:bg-black disabled:opacity-50 transition-colors";
+  const tpBtnSm = `${tpBtn} text-xs px-3 py-1.5`;
+  const tpBtnMd = `${tpBtn} text-sm px-4 py-2`;
+  const tpBtnXs = `${tpBtn} text-[11px] px-2.5 py-1.5`;
+  const tpBtnToggle = (active: boolean) =>
+    `${tpBtnSm} ${active ? "ring-2 ring-offset-1 ring-slate-400" : "opacity-70 hover:opacity-100"}`;
 
   const shiftMonth = (delta: number) => {
     const d = new Date(year, month - 1 + delta, 1);
@@ -726,14 +819,14 @@ export default function TeamProgressSection() {
           <div>
             <h3 className="text-white font-semibold text-sm">Today by project</h3>
             <p className="text-white/35 text-xs mt-0.5">
-              {overviewTodayKey} · work across projects at a glance
-              {focusProjectId ? " · filtered from Project Manager" : ""}
+              {overviewTodayKey} · Team Progress boards at a glance
+              {focusProjectId ? " · filtered" : ""}
             </p>
             {focusProjectId ? (
               <button
                 type="button"
                 onClick={() => setFocusProjectId(null)}
-                className="mt-1 text-[11px] text-[#7dd3fc] hover:underline"
+                className={`${tpBtnXs} mt-1`}
               >
                 Clear project filter
               </button>
@@ -822,7 +915,7 @@ export default function TeamProgressSection() {
                             </span>
                             <button
                               type="button"
-                              className="text-[10px] text-[#7dd3fc] hover:underline"
+                              className={tpBtnXs}
                               onClick={() => {
                                 const s = overview?.staff.find((x) => x.id === t.assigneeId);
                                 if (s) void openDay(s.id, overviewTodayKey, s.name);
@@ -842,6 +935,7 @@ export default function TeamProgressSection() {
         )}
       </div>
 
+      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
       <div className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-3">
         <div>
           <h3 className="text-white font-semibold text-sm">Assign task</h3>
@@ -963,7 +1057,7 @@ export default function TeamProgressSection() {
               <button
                 type="button"
                 onClick={clearAssignFiles}
-                className="text-[11px] text-white/40 hover:text-red-500 transition-colors"
+                className={tpBtnXs}
               >
                 Clear all
               </button>
@@ -973,9 +1067,9 @@ export default function TeamProgressSection() {
             <button
               type="button"
               onClick={() => assignFileRef.current?.click()}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg border border-white/15 bg-white/[0.04] text-[12px] text-white/80 hover:bg-white/[0.07] transition-colors"
+              className={`${tpBtnSm} gap-2`}
             >
-              <svg className="w-3.5 h-3.5 opacity-70" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+              <svg className="w-3.5 h-3.5 opacity-80" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
                 <path strokeLinecap="round" strokeLinejoin="round" d="M15.172 7l-6.586 6.586a2 2 0 102.828 2.828l6.414-6.586a4 4 0 00-5.656-5.656l-6.415 6.585a6 6 0 108.486 8.486L20.5 13" />
               </svg>
               Choose files
@@ -1045,13 +1139,134 @@ export default function TeamProgressSection() {
           type="button"
           disabled={assigning || activeStaff.length === 0}
           onClick={assignTask}
-          className="px-4 py-2 rounded-lg bg-[#0055FF] text-white text-sm disabled:opacity-50"
+          className={tpBtnMd}
         >
           {assigning ? "Assigning…" : "Assign task"}
         </button>
         {activeStaff.length === 0 ? (
           <p className="text-amber-900 text-xs font-medium">Pehle niche se employee account banao.</p>
         ) : null}
+      </div>
+
+      <aside className="bg-white/[0.03] border border-white/10 rounded-xl overflow-hidden xl:sticky xl:top-4">
+        <div className="p-4 border-b border-white/10 space-y-3">
+          <div>
+            <h3 className="text-white font-semibold text-sm">Active projects</h3>
+            <p className="text-white/35 text-xs mt-0.5">
+              Only Team Progress boards (separate from Project Manager)
+            </p>
+          </div>
+          <div className="flex gap-2">
+            <input
+              className={`${input} flex-1 min-w-0`}
+              placeholder="New Team Progress project"
+              value={newBoardName}
+              onChange={(e) => setNewBoardName(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  e.preventDefault();
+                  void createBoardProject();
+                }
+              }}
+            />
+            <button
+              type="button"
+              disabled={creatingBoard || !newBoardName.trim()}
+              onClick={() => void createBoardProject()}
+              className={`${tpBtnXs} shrink-0`}
+            >
+              {creatingBoard ? "…" : "Add"}
+            </button>
+          </div>
+        </div>
+        <div className="max-h-[min(420px,55vh)] overflow-y-auto">
+          {runningProjects.length === 0 ? (
+            <p className="p-4 text-white/40 text-xs leading-relaxed">
+              Abhi koi Team Progress project nahi. Upar se naya board add karo.
+            </p>
+          ) : (
+            <ul className="divide-y divide-white/5">
+              {runningProjects.map((p) => {
+                const selected = taskForm.projectId === p.id || focusProjectId === p.id;
+                return (
+                  <li key={p.id} className={`px-3 py-2.5 ${selected ? "bg-white/[0.06]" : ""}`}>
+                    <button
+                      type="button"
+                      className="w-full text-left"
+                      onClick={() => {
+                        setTaskForm((prev) => ({ ...prev, projectId: p.id }));
+                        setFocusProjectId(p.id);
+                        setExpandedTodayProject(p.id);
+                      }}
+                      title="Select for assign + filter Today by project"
+                    >
+                      <p className="text-white text-sm font-medium leading-snug truncate">{p.projectName}</p>
+                      <p className="text-white/40 text-[11px] mt-1 tabular-nums">
+                        {(p.openToday || 0) > 0
+                          ? `${p.openToday} open today`
+                          : `${p.taskCount || 0} task${(p.taskCount || 0) === 1 ? "" : "s"} total`}
+                      </p>
+                    </button>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        className={tpBtnXs}
+                        onClick={() => {
+                          setTaskForm((prev) => ({ ...prev, projectId: p.id }));
+                        }}
+                      >
+                        Use in assign
+                      </button>
+                      <button
+                        type="button"
+                        className={tpBtnXs}
+                        onClick={() => void setBoardActive(p.id, false)}
+                      >
+                        Pause
+                      </button>
+                      <button
+                        type="button"
+                        className={tpBtnXs}
+                        onClick={() => void deleteBoardProject(p.id, p.projectName)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {teamBoards.some((b) => b.isActive === false) ? (
+            <div className="border-t border-white/10 p-3 space-y-2">
+              <p className="text-[10px] uppercase tracking-wide text-white/35 font-semibold">Paused boards</p>
+              {teamBoards
+                .filter((b) => b.isActive === false)
+                .map((p) => (
+                  <div key={p.id} className="flex items-center justify-between gap-2">
+                    <span className="text-white/55 text-xs truncate">{p.projectName}</span>
+                    <div className="flex gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        className={tpBtnXs}
+                        onClick={() => void setBoardActive(p.id, true)}
+                      >
+                        Resume
+                      </button>
+                      <button
+                        type="button"
+                        className={tpBtnXs}
+                        onClick={() => void deleteBoardProject(p.id, p.projectName)}
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          ) : null}
+        </div>
+      </aside>
       </div>
 
       <div className="bg-white/[0.03] border border-white/10 rounded-xl overflow-hidden">
@@ -1068,14 +1283,14 @@ export default function TeamProgressSection() {
               disabled={exporting || !reportStaffId}
               title={!reportStaffId ? "Select an employee in Export progress report" : "Export full month PDF"}
               onClick={() => void exportProgressPdf({ mode: "month", staffId: reportStaffId, year, month })}
-              className="pm-action-btn text-[11px] disabled:opacity-40"
+              className={`${tpBtnXs} disabled:opacity-40`}
             >
               {exporting ? "PDF…" : "Month PDF"}
             </button>
             <button
               type="button"
               onClick={() => shiftMonth(-1)}
-              className="pm-action-btn px-2 py-1"
+              className={`${tpBtnXs} min-w-[2rem] px-2`}
               aria-label="Previous month"
             >
               ‹
@@ -1086,7 +1301,7 @@ export default function TeamProgressSection() {
             <button
               type="button"
               onClick={() => shiftMonth(1)}
-              className="pm-action-btn px-2 py-1"
+              className={`${tpBtnXs} min-w-[2rem] px-2`}
               aria-label="Next month"
             >
               ›
@@ -1209,7 +1424,7 @@ export default function TeamProgressSection() {
                     date: selected.date,
                   })
                 }
-                className="px-3 py-1.5 rounded-lg bg-[#0055FF] text-white text-xs font-medium disabled:opacity-50"
+                className={tpBtnSm}
               >
                 {exporting ? "Generating…" : "Export day PDF"}
               </button>
@@ -1238,7 +1453,7 @@ export default function TeamProgressSection() {
                   <div className="min-w-0 flex-1 space-y-1.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <p className="text-white text-sm font-medium leading-snug break-words">{t.title}</p>
-                      {t.project?.name && dayTasksByProject.length === 1 ? (
+                      {t.project?.source === "team_progress" && t.project.name && dayTasksByProject.length === 1 ? (
                         <span
                           title={t.project.name}
                           className="max-w-[160px] truncate text-[10px] font-medium px-1.5 py-0.5 rounded border border-[#00B4FF]/35 bg-[#00B4FF]/10 text-[#7dd3fc]"
@@ -1270,7 +1485,7 @@ export default function TeamProgressSection() {
                         <p className="text-white/35 text-[10px] font-medium uppercase tracking-wide">
                           Attachments{t.attachments?.length ? ` (${t.attachments.length})` : ""}
                         </p>
-                        <label className="text-[11px] text-[#7dd3fc] hover:underline cursor-pointer">
+                        <label className={`${tpBtnXs} cursor-pointer`}>
                           Add files
                           <input
                             type="file"
@@ -1323,20 +1538,20 @@ export default function TeamProgressSection() {
                                 href={`/api/admin/workflow/attachments?id=${encodeURIComponent(a.id)}&open=1`}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="text-[10px] text-[#7dd3fc] hover:underline shrink-0"
+                                className={`${tpBtnXs} shrink-0 no-underline`}
                               >
                                 Open
                               </a>
                               <a
                                 href={`/api/admin/workflow/attachments?id=${encodeURIComponent(a.id)}`}
                                 download={a.fileName}
-                                className="text-[10px] text-[#7dd3fc] hover:underline shrink-0"
+                                className={`${tpBtnXs} shrink-0 no-underline`}
                               >
                                 Download
                               </a>
                               <button
                                 type="button"
-                                className="text-[10px] text-red-300/80 hover:underline shrink-0"
+                                className={`${tpBtnXs} shrink-0`}
                                 onClick={async () => {
                                   if (!window.confirm("Remove this attachment?")) return;
                                   const res = await fetch(
@@ -1432,9 +1647,7 @@ export default function TeamProgressSection() {
               key={opt.id}
               type="button"
               onClick={() => setReportMode(opt.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                reportMode === opt.id ? "bg-[#0055FF] text-white" : "bg-white/5 text-white/70 hover:bg-white/10"
-              }`}
+              className={tpBtnToggle(reportMode === opt.id)}
             >
               {opt.label}
             </button>
@@ -1512,7 +1725,7 @@ export default function TeamProgressSection() {
             type="button"
             disabled={exporting || activeStaff.length === 0}
             onClick={() => void exportProgressPdf()}
-            className="px-4 py-2 rounded-lg bg-gradient-to-r from-[#0055FF] to-[#00B4FF] text-white text-sm font-medium disabled:opacity-50"
+            className={tpBtnMd}
           >
             {exporting ? "Generating PDF…" : "Download PDF report"}
           </button>
@@ -1527,7 +1740,7 @@ export default function TeamProgressSection() {
                   date: selected.date,
                 })
               }
-              className="px-3 py-2 rounded-lg border border-white/15 text-white/80 text-xs hover:bg-white/5 disabled:opacity-50"
+              className={tpBtnSm}
             >
               Export selected day ({selected.name})
             </button>
@@ -1571,13 +1784,13 @@ export default function TeamProgressSection() {
             type="button"
             disabled={saving}
             onClick={createStaff}
-            className="px-4 py-2 rounded-lg bg-[#0055FF] text-white text-sm disabled:opacity-50"
+            className={tpBtnMd}
           >
             {saving ? "Saving…" : "Create account"}
           </button>
         </div>
 
-        <div className="bg-white/[0.03] border border-white/10 rounded-xl overflow-hidden">
+        <div className="tp-staff-dir bg-white/[0.03] border border-white/10 rounded-xl overflow-hidden">
           <div className="p-4 border-b border-white/10">
             <h3 className="text-white font-semibold text-sm">Staff directory</h3>
           </div>
@@ -1585,16 +1798,16 @@ export default function TeamProgressSection() {
             {staffList.map((s) => (
               <div key={s.id} className="px-4 py-3 border-b border-white/5 space-y-2">
                 <div className="flex items-center justify-between gap-3">
-                  <div>
-                    <p className="text-white text-sm">{s.name}</p>
-                    <p className="text-white/40 text-xs">{s.email}</p>
+                  <div className="min-w-0">
+                    <p className="text-white text-sm font-medium truncate">{s.name}</p>
+                    <p className="text-white/40 text-xs truncate">{s.email}</p>
                   </div>
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap justify-end gap-1.5 shrink-0">
                     {s.isActive ? (
                       <button
                         type="button"
                         onClick={() => openEmployee(s.id, s.name)}
-                        className="text-[10px] px-2 py-1 rounded bg-[#0055FF]/25 text-[#7dd3fc]"
+                        className={tpBtnXs}
                       >
                         View board
                       </button>
@@ -1606,14 +1819,14 @@ export default function TeamProgressSection() {
                         setResetPassword("");
                         setShowResetPassword(false);
                       }}
-                      className="text-[10px] px-2 py-1 rounded bg-white/10 text-white/70"
+                      className={tpBtnXs}
                     >
                       Reset password
                     </button>
                     <button
                       type="button"
                       onClick={() => toggleActive(s.id, !s.isActive)}
-                      className={`text-[10px] px-2 py-1 rounded font-medium ${s.isActive ? "bg-amber-50 text-amber-900 border border-amber-400" : "bg-emerald-50 text-emerald-900 border border-emerald-400"}`}
+                      className={tpBtnXs}
                     >
                       {s.isActive ? "Deactivate" : "Activate"}
                     </button>
@@ -1648,7 +1861,7 @@ export default function TeamProgressSection() {
                         )}
                       </button>
                     </div>
-                    <button type="button" onClick={resetStaffPassword} className="px-3 py-2 bg-[#0055FF] text-white text-xs rounded-lg shrink-0">
+                    <button type="button" onClick={resetStaffPassword} className={`${tpBtnSm} shrink-0`}>
                       Save
                     </button>
                   </div>
@@ -1694,7 +1907,7 @@ export default function TeamProgressSection() {
                 <button
                   type="button"
                   onClick={() => setPurgeUnlocked(true)}
-                  className="px-4 py-2 rounded-lg border border-red-400/50 text-red-200 text-sm hover:bg-red-500/15"
+                  className={tpBtnMd}
                 >
                   I understand, unlock delete tools
                 </button>
@@ -1713,11 +1926,7 @@ export default function TeamProgressSection() {
                       key={opt.id}
                       type="button"
                       onClick={() => setPurgeMode(opt.id)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
-                        purgeMode === opt.id
-                          ? "bg-red-600 text-white"
-                          : "bg-white/5 text-white/70 hover:bg-white/10"
-                      }`}
+                      className={tpBtnToggle(purgeMode === opt.id)}
                     >
                       {opt.label}
                     </button>
@@ -1815,7 +2024,7 @@ export default function TeamProgressSection() {
                       purgeConfirmText.trim().toUpperCase() !== "DELETE"
                     }
                     onClick={() => void purgeProgress()}
-                    className="px-4 py-2 rounded-lg bg-red-600 text-white text-sm font-medium hover:bg-red-500 disabled:opacity-40"
+                    className={tpBtnMd}
                   >
                     {purging ? "Deleting…" : "Delete tasks from database"}
                   </button>
@@ -1826,7 +2035,7 @@ export default function TeamProgressSection() {
                       setPurgeConfirmText("");
                       setPurgeOpen(false);
                     }}
-                    className="px-3 py-2 rounded-lg border border-white/15 text-white/60 text-xs hover:bg-white/5"
+                    className={tpBtnSm}
                   >
                     Lock &amp; close
                   </button>

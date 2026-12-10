@@ -41,6 +41,8 @@ model Project {
   services     String[]
   /// SDLC phase: discovery | requirements | design | development | testing | deployment | support | seo | digital_marketing | completed | on_hold
   status       String   @default("discovery")
+  /// project_manager (full PM) | team_progress (lightweight board for Team Progress only)
+  source       String   @default("project_manager")
   priority     String   @default("medium")
   progress     Int      @default(0)
   budget       Float    @default(0)
