@@ -48,7 +48,7 @@ type WTask = {
   timing?: TaskTimingSummary;
   attachments?: WAttachment[];
   projectId?: string | null;
-  project?: { id: string; name: string } | null;
+  project?: { id: string; name: string; source?: string } | null;
   createdBy?: { id: string; name: string; color: string };
   assignedTo?: { id: string; name: string; color: string };
 };
@@ -264,7 +264,7 @@ const TaskCard = memo(function TaskCard({
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0 flex-1 space-y-1">
           <p className="text-sm font-medium leading-snug break-words">{t.title}</p>
-          {t.project?.name ? (
+          {t.project?.source === "team_progress" && t.project.name ? (
             <p
               title={t.project.name}
               className={`text-[11px] truncate ${isDark ? "text-white/45" : "text-slate-500"}`}
@@ -458,7 +458,10 @@ const TaskCard = memo(function TaskCard({
                   {p.projectName}
                 </option>
               ))}
-              {t.projectId && !projects.some((p) => p.id === t.projectId) && t.project ? (
+              {t.projectId &&
+              !projects.some((p) => p.id === t.projectId) &&
+              t.project?.source === "team_progress" &&
+              t.project ? (
                 <option value={t.projectId} className={ui.option}>
                   {t.project.name}
                 </option>

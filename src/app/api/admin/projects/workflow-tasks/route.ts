@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 const includeTask = {
   createdBy: { select: { id: true, name: true, color: true } },
   assignedTo: { select: { id: true, name: true, color: true } },
-  project: { select: { id: true, projectName: true } },
+  project: { select: { id: true, projectName: true, source: true } },
   attachments: {
     include: { uploadedBy: { select: { id: true, name: true } } },
     orderBy: { createdAt: "asc" as const },
@@ -23,10 +23,13 @@ export async function GET(request: NextRequest) {
 
     const project = await prisma.project.findUnique({
       where: { id: projectId },
-      select: { id: true },
+      select: { id: true, source: true },
     });
     if (!project) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
+    }
+    if (project.source === "team_progress") {
+      return NextResponse.json({ error: "Not a Project Manager project" }, { status: 404 });
     }
 
     const limitRaw = Number(request.nextUrl.searchParams.get("limit") || 50);

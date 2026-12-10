@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const includePeople = {
   createdBy: { select: { id: true, name: true, color: true } },
   assignedTo: { select: { id: true, name: true, color: true } },
-  project: { select: { id: true, projectName: true } },
+  project: { select: { id: true, projectName: true, source: true } },
   attachments: {
     include: { uploadedBy: { select: { id: true, name: true } } },
     orderBy: { createdAt: "asc" as const },

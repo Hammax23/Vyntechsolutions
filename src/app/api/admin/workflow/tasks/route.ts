@@ -125,9 +125,17 @@ export async function POST(request: NextRequest) {
       if (!project) {
         return NextResponse.json({ error: "Project not found" }, { status: 400 });
       }
-      if (parsed.boardScope === "team_progress" && project.source !== "team_progress") {
+      if (parsed.boardScope === "team_progress") {
+        if (project.source !== "team_progress") {
+          return NextResponse.json(
+            { error: "Team Progress can only link its own projects (not Project Manager)" },
+            { status: 400 }
+          );
+        }
+      } else if (project.source === "team_progress") {
+        // Project Manager assign path must not attach Team Progress boards.
         return NextResponse.json(
-          { error: "Team Progress can only link its own projects (not Project Manager)" },
+          { error: "Team Progress boards can only be used from Team Progress" },
           { status: 400 }
         );
       }

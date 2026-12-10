@@ -136,6 +136,7 @@ export async function POST(request: NextRequest) {
         companyLogo: savedLogo,
         services,
         status: normalizeProjectStatus(String(data.status || "discovery")),
+        source: "project_manager",
         priority: String(data.priority || "medium"),
         progress: Number(data.progress) || 0,
         budget,
