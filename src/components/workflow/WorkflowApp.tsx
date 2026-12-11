@@ -1272,11 +1272,7 @@ export default function WorkflowApp({
               {unreadCount > 0 ? (
                 <span
                   className={`ml-1.5 inline-flex min-w-[1.25rem] justify-center px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                    tab === "inbox"
-                      ? isDark
-                        ? "bg-black/20 text-[#030014]"
-                        : "bg-white/25 text-white"
-                      : "bg-slate-900 text-white animate-pulse"
+                    tab === "inbox" ? ui.badge : ui.badgeIdle
                   }`}
                 >
                   {unreadCount}

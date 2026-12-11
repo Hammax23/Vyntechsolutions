@@ -1049,6 +1049,40 @@
   color: #ffffff !important;
 }
 
+/*
+ * Daily Progress (WorkflowApp) embeds inside admin light theme.
+ * Global `.text-white` → slate remap made active tabs black-on-black (invisible label).
+ * Lock black bg + white type for wf primary / active / badges.
+ */
+[data-admin-theme="light"] .wf-btn,
+[data-admin-theme="light"] .wf-btn.wf-btn--active {
+  background-color: #0f172a !important;
+  border-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+[data-admin-theme="light"] .wf-btn:hover {
+  background-color: #000000 !important;
+  color: #ffffff !important;
+}
+
+[data-admin-theme="light"] .wf-btn .text-white,
+[data-admin-theme="light"] .wf-btn-badge {
+  color: #ffffff !important;
+}
+
+[data-admin-theme="light"] .wf-btn-badge.bg-slate-900,
+[data-admin-theme="light"] .wf-btn-badge.bg-white\/25,
+[data-admin-theme="light"] span.wf-btn-badge {
+  background-color: #0f172a !important;
+  color: #ffffff !important;
+}
+
+[data-admin-theme="light"] .wf-btn--active .wf-btn-badge {
+  background-color: rgba(255, 255, 255, 0.22) !important;
+  color: #ffffff !important;
+}
+
 [data-admin-theme="light"] .tp-staff-dir {
   background: #ffffff !important;
   border-color: #e2e8f0 !important;
