@@ -1,9 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import prisma from "@/lib/prisma";
 import {
-  clearWorkflowCookie,
+  applyWorkflowCookie,
+  clearWorkflowCookieOn,
   getWorkflowSession,
-  setWorkflowCookie,
+  signWorkflowToken,
   verifyPassword,
 } from "@/lib/workflow-auth";
 import { publicStaff } from "@/lib/workflow-progress";
@@ -15,8 +16,9 @@ export async function GET() {
   if (!session) return NextResponse.json({ user: null });
   const staff = await prisma.staffUser.findUnique({ where: { id: session.sub } });
   if (!staff || !staff.isActive) {
-    clearWorkflowCookie();
-    return NextResponse.json({ user: null });
+    const res = NextResponse.json({ user: null });
+    clearWorkflowCookieOn(res);
+    return res;
   }
   return NextResponse.json({ user: publicStaff(staff) });
 }
@@ -26,8 +28,9 @@ export async function POST(request: NextRequest) {
   const step = body.step as string;
 
   if (step === "logout") {
-    clearWorkflowCookie();
-    return NextResponse.json({ success: true });
+    const res = NextResponse.json({ success: true });
+    clearWorkflowCookieOn(res);
+    return res;
   }
 
   if (step !== "login") {
@@ -50,7 +53,12 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Invalid email or password" }, { status: 401 });
   }
 
-  await setWorkflowCookie({ sub: staff.id, email: staff.email, name: staff.name });
-  return NextResponse.json({ success: true, user: publicStaff(staff) });
-
+  const token = await signWorkflowToken({
+    sub: staff.id,
+    email: staff.email,
+    name: staff.name,
+  });
+  const res = NextResponse.json({ success: true, user: publicStaff(staff) });
+  applyWorkflowCookie(res, token);
+  return res;
 }

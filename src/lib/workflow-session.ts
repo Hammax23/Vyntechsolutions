@@ -24,21 +24,30 @@ function toBufferSource(bytes: Uint8Array): ArrayBuffer {
 }
 
 function toBase64Url(bytes: Uint8Array): string {
+  // Prefer Buffer in Node — btoa/atob + bad padding broke sign/verify (instant logout).
+  if (typeof Buffer !== "undefined") {
+    return Buffer.from(bytes)
+      .toString("base64")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_")
+      .replace(/=+$/g, "");
+  }
   let bin = "";
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  const b64 = typeof btoa === "function" ? btoa(bin) : Buffer.from(bytes).toString("base64");
-  return b64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 function fromBase64Url(input: string): Uint8Array {
-  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "==".slice((input.length * 3) % 4);
-  if (typeof atob === "function") {
-    const bin = atob(padded);
-    const out = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
+  const base = input.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = (4 - (base.length % 4)) % 4;
+  const padded = base + "=".repeat(pad);
+  if (typeof Buffer !== "undefined") {
+    return new Uint8Array(Buffer.from(padded, "base64"));
   }
-  return new Uint8Array(Buffer.from(padded, "base64"));
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
 }
 
 async function hmacKey(): Promise<CryptoKey> {

@@ -1,5 +1,6 @@
 import bcrypt from "bcryptjs";
 import { cookies } from "next/headers";
+import type { NextResponse } from "next/server";
 import {
   signWorkflowSession,
   verifyWorkflowSession,
@@ -17,25 +18,49 @@ export async function verifyPassword(plain: string, hash: string): Promise<boole
   return bcrypt.compare(plain, hash);
 }
 
-export async function setWorkflowCookie(payload: { sub: string; email: string; name: string }) {
-  const token = await signWorkflowSession(payload);
-  cookies().set(workflowCookieName(), token, {
+/** Same options as admin — set on NextResponse so Set-Cookie always ships. */
+export function workflowCookieOptions(maxAge: number = workflowCookieMaxAge()) {
+  return {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",
     path: "/",
-    maxAge: workflowCookieMaxAge(),
-  });
+    maxAge,
+  };
+}
+
+export async function signWorkflowToken(payload: {
+  sub: string;
+  email: string;
+  name: string;
+}): Promise<string> {
+  return signWorkflowSession(payload);
+}
+
+/** Prefer attaching via NextResponse.cookies.set (see auth route). */
+export async function setWorkflowCookie(payload: { sub: string; email: string; name: string }) {
+  const token = await signWorkflowToken(payload);
+  cookies().set(workflowCookieName(), token, workflowCookieOptions());
 }
 
 export function clearWorkflowCookie() {
-  cookies().set(workflowCookieName(), "", {
-    httpOnly: true,
-    sameSite: "lax",
-    secure: process.env.NODE_ENV === "production",
-    path: "/",
+  cookies().set(workflowCookieName(), "", workflowCookieOptions(0));
+}
+
+export function applyWorkflowCookie(res: NextResponse, token: string) {
+  res.cookies.set(workflowCookieName(), token, {
+    ...workflowCookieOptions(),
+    maxAge: workflowCookieMaxAge(),
+  });
+  return res;
+}
+
+export function clearWorkflowCookieOn(res: NextResponse) {
+  res.cookies.set(workflowCookieName(), "", {
+    ...workflowCookieOptions(0),
     maxAge: 0,
   });
+  return res;
 }
 
 export async function getWorkflowSession(): Promise<WorkflowSessionPayload | null> {

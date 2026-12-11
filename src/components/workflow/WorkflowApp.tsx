@@ -652,8 +652,10 @@ export default function WorkflowApp({
     markInboxSeen(inbox);
   }, [inbox, markInboxSeen]);
 
+  const logoutOnceRef = useRef(false);
   const forceLogout = useCallback(async () => {
-    if (preview) return;
+    if (preview || logoutOnceRef.current) return;
+    logoutOnceRef.current = true;
     try {
       await fetch("/api/workflow/auth", {
         method: "POST",
