@@ -105,7 +105,12 @@ function statusDot(status: string) {
 
 type AssignPendingFile = { id: string; file: File; previewUrl: string | null };
 
-export default function TeamProgressSection() {
+type TeamProgressSectionProps = {
+  /** Virtual Assistant: calendar / day board / PDF only — no assign, staff, boards write, or purge. */
+  viewOnly?: boolean;
+};
+
+export default function TeamProgressSection({ viewOnly = false }: TeamProgressSectionProps) {
   const now = new Date();
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
@@ -265,6 +270,7 @@ export default function TeamProgressSection() {
   }, []);
 
   const createBoardProject = useCallback(async () => {
+    if (viewOnly) return;
     const name = newBoardName.trim();
     if (!name) {
       showToast("Project name likho", "error");
@@ -289,10 +295,11 @@ export default function TeamProgressSection() {
     } finally {
       setCreatingBoard(false);
     }
-  }, [newBoardName, loadProjectOptions, showToast]);
+  }, [viewOnly, newBoardName, loadProjectOptions, showToast]);
 
   const setBoardActive = useCallback(
     async (id: string, isActive: boolean) => {
+      if (viewOnly) return;
       const res = await fetch("/api/admin/workflow/board-projects", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -309,11 +316,12 @@ export default function TeamProgressSection() {
       await loadProjectOptions();
       showToast(isActive ? "Project activated" : "Project paused", "success");
     },
-    [loadProjectOptions, showToast, taskForm.projectId]
+    [viewOnly, loadProjectOptions, showToast, taskForm.projectId]
   );
 
   const deleteBoardProject = useCallback(
     async (id: string, name: string) => {
+      if (viewOnly) return;
       const ok = window.confirm(
         `Delete “${name}”?\n\nTasks linked to this board will stay, but the project link will be removed.`
       );
@@ -336,7 +344,7 @@ export default function TeamProgressSection() {
       await loadProjectOptions();
       showToast(`“${name}” deleted`, "success");
     },
-    [loadProjectOptions, showToast, taskForm.projectId, focusProjectId]
+    [viewOnly, loadProjectOptions, showToast, taskForm.projectId, focusProjectId]
   );
 
   const loadOverview = useCallback(async (y = yearRef.current, m = monthRef.current) => {
@@ -469,6 +477,7 @@ export default function TeamProgressSection() {
   };
 
   const purgeProgress = async () => {
+    if (viewOnly) return;
     if (!purgeUnlocked) {
       showToast("Unlock the danger zone first", "error");
       return;
@@ -547,6 +556,7 @@ export default function TeamProgressSection() {
   };
 
   const assignTask = async () => {
+    if (viewOnly) return;
     if (!taskForm.title.trim()) {
       showToast("Task title required", "error");
       return;
@@ -615,6 +625,7 @@ export default function TeamProgressSection() {
   };
 
   const createStaff = async () => {
+    if (viewOnly) return;
     setSaving(true);
     try {
       const res = await fetch("/api/admin/staff", {
@@ -637,6 +648,7 @@ export default function TeamProgressSection() {
   };
 
   const resetStaffPassword = async () => {
+    if (viewOnly) return;
     if (!resetId || resetPassword.length < 6) {
       showToast("New password must be 6+ characters", "error");
       return;
@@ -656,6 +668,7 @@ export default function TeamProgressSection() {
   };
 
   const toggleActive = async (id: string, isActive: boolean) => {
+    if (viewOnly) return;
     const res = await fetch("/api/admin/staff", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -756,6 +769,11 @@ export default function TeamProgressSection() {
 
   return (
     <div className="admin-team-progress space-y-6 relative">
+      {viewOnly ? (
+        <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/70">
+          View only — calendar, day boards, and PDF export. Assign, employees, boards, and Danger zone are Owner-only.
+        </div>
+      ) : null}
       {toast ? (
         <div
           role="status"
@@ -935,7 +953,8 @@ export default function TeamProgressSection() {
         )}
       </div>
 
-      <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_300px] gap-4 items-start">
+      <div className={`grid grid-cols-1 gap-4 items-start ${viewOnly ? "" : "xl:grid-cols-[minmax(0,1fr)_300px]"}`}>
+      {!viewOnly ? (
       <div className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-3">
         <div>
           <h3 className="text-white font-semibold text-sm">Assign task</h3>
@@ -1147,15 +1166,19 @@ export default function TeamProgressSection() {
           <p className="text-amber-900 text-xs font-medium">Pehle niche se employee account banao.</p>
         ) : null}
       </div>
+      ) : null}
 
       <aside className="bg-white/[0.03] border border-white/10 rounded-xl overflow-hidden xl:sticky xl:top-4">
         <div className="p-4 border-b border-white/10 space-y-3">
           <div>
             <h3 className="text-white font-semibold text-sm">Active projects</h3>
             <p className="text-white/35 text-xs mt-0.5">
-              Only Team Progress boards (separate from Project Manager)
+              {viewOnly
+                ? "Team Progress boards (view only)"
+                : "Only Team Progress boards (separate from Project Manager)"}
             </p>
           </div>
+          {!viewOnly ? (
           <div className="flex gap-2">
             <input
               className={`${input} flex-1 min-w-0`}
@@ -1178,6 +1201,7 @@ export default function TeamProgressSection() {
               {creatingBoard ? "…" : "Add"}
             </button>
           </div>
+          ) : null}
         </div>
         <div className="max-h-[min(420px,55vh)] overflow-y-auto">
           {runningProjects.length === 0 ? (
@@ -1198,7 +1222,7 @@ export default function TeamProgressSection() {
                         setFocusProjectId(p.id);
                         setExpandedTodayProject(p.id);
                       }}
-                      title="Select for assign + filter Today by project"
+                      title={viewOnly ? "Filter Today by project" : "Select for assign + filter Today by project"}
                     >
                       <p className="text-white text-sm font-medium leading-snug truncate">{p.projectName}</p>
                       <p className="text-white/40 text-[11px] mt-1 tabular-nums">
@@ -1207,6 +1231,7 @@ export default function TeamProgressSection() {
                           : `${p.taskCount || 0} task${(p.taskCount || 0) === 1 ? "" : "s"} total`}
                       </p>
                     </button>
+                    {!viewOnly ? (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <button
                         type="button"
@@ -1232,12 +1257,13 @@ export default function TeamProgressSection() {
                         Delete
                       </button>
                     </div>
+                    ) : null}
                   </li>
                 );
               })}
             </ul>
           )}
-          {teamBoards.some((b) => b.isActive === false) ? (
+          {!viewOnly && teamBoards.some((b) => b.isActive === false) ? (
             <div className="border-t border-white/10 p-3 space-y-2">
               <p className="text-[10px] uppercase tracking-wide text-white/35 font-semibold">Paused boards</p>
               {teamBoards
@@ -1366,7 +1392,9 @@ export default function TeamProgressSection() {
               {!overview?.staff.length ? (
                 <tr>
                   <td colSpan={days + 1} className="px-3 py-8 text-center text-white/40">
-                    Add employees below. They sign in at /workflow.
+                    {viewOnly
+                      ? "No employees in Team Progress yet."
+                      : "Add employees below. They sign in at /workflow."}
                   </td>
                 </tr>
               ) : null}
@@ -1485,6 +1513,7 @@ export default function TeamProgressSection() {
                         <p className="text-white/35 text-[10px] font-medium uppercase tracking-wide">
                           Attachments{t.attachments?.length ? ` (${t.attachments.length})` : ""}
                         </p>
+                        {!viewOnly ? (
                         <label className={`${tpBtnXs} cursor-pointer`}>
                           Add files
                           <input
@@ -1523,6 +1552,7 @@ export default function TeamProgressSection() {
                             }}
                           />
                         </label>
+                        ) : null}
                       </div>
                       {t.attachments && t.attachments.length > 0 ? (
                         <ul className="space-y-1">
@@ -1549,6 +1579,7 @@ export default function TeamProgressSection() {
                               >
                                 Download
                               </a>
+                              {!viewOnly ? (
                               <button
                                 type="button"
                                 className={`${tpBtnXs} shrink-0`}
@@ -1569,6 +1600,7 @@ export default function TeamProgressSection() {
                               >
                                 Remove
                               </button>
+                              ) : null}
                             </li>
                           ))}
                         </ul>
@@ -1748,6 +1780,7 @@ export default function TeamProgressSection() {
         </div>
       </div>
 
+      {!viewOnly ? (
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-3">
           <h3 className="text-white font-semibold text-sm">Add employee</h3>
@@ -1872,7 +1905,9 @@ export default function TeamProgressSection() {
           </div>
         </div>
       </div>
+      ) : null}
 
+      {!viewOnly ? (
       <div className="border border-red-500/25 rounded-xl overflow-hidden bg-red-500/[0.04]">
         <button
           type="button"
@@ -2045,6 +2080,7 @@ export default function TeamProgressSection() {
           </div>
         ) : null}
       </div>
+      ) : null}
 
       {previewStaff ? (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-4">

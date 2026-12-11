@@ -21,7 +21,8 @@ const OWNER_SECTIONS: AdminSection[] = [
   "virtual_assistants",
 ];
 
-const VA_SECTIONS: AdminSection[] = ["quotes", "projects", "client_invoices"];
+/** VA: Team Progress is view + PDF export only (no assign / staff / purge / board writes). */
+const VA_SECTIONS: AdminSection[] = ["quotes", "projects", "client_invoices", "workflow"];
 
 export function sectionsForRole(role: AdminRole): AdminSection[] {
   return role === "owner" ? [...OWNER_SECTIONS] : [...VA_SECTIONS];
@@ -77,12 +78,39 @@ export function canAccessAdminApi(
     return true;
   }
 
-  // Staff list for PM team picker — read only
+  // Staff list — read only (no create / password / deactivate)
   if (path === "/api/admin/staff" || path.startsWith("/api/admin/staff/")) {
     return m === "GET";
   }
 
-  // PM creates/updates workflow tasks from Project Manager
+  // --- Team Progress (workflow) — view + PDF only ---
+  if (path === "/api/admin/workflow/purge" || path.startsWith("/api/admin/workflow/purge/")) {
+    return false;
+  }
+  if (path === "/api/admin/workflow/report" || path.startsWith("/api/admin/workflow/report/")) {
+    return m === "POST"; // PDF export
+  }
+  if (
+    path === "/api/admin/workflow/board-projects" ||
+    path.startsWith("/api/admin/workflow/board-projects/")
+  ) {
+    return m === "GET";
+  }
+  if (
+    path === "/api/admin/workflow/attachments" ||
+    path.startsWith("/api/admin/workflow/attachments/")
+  ) {
+    return m === "GET";
+  }
+  if (
+    path === "/api/admin/workflow/overview" ||
+    path === "/api/admin/workflow/sync" ||
+    path.startsWith("/api/admin/workflow/employee/")
+  ) {
+    return m === "GET";
+  }
+
+  // PM may still create/update workflow tasks from Project Manager
   if (path === "/api/admin/workflow/tasks" || path.startsWith("/api/admin/workflow/tasks/")) {
     return m === "GET" || m === "POST" || m === "PATCH" || m === "DELETE";
   }

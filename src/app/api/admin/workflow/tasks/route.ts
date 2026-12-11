@@ -3,6 +3,7 @@ import prisma from "@/lib/prisma";
 import { ensureAdminWorkflowCreator, notSystemStaffWhere } from "@/lib/workflow-auth";
 import { isValidIsoDate, mapTask, todayKey, utcDay, utcDayRange, normalizeWorkLink } from "@/lib/workflow-progress";
 import { persistTaskFiles, removeTaskUploadDir } from "@/lib/workflow-attachments";
+import { resolveAdminActor } from "@/lib/admin/actor";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -98,6 +99,16 @@ async function parseAssignBody(request: NextRequest): Promise<{
 export async function POST(request: NextRequest) {
   try {
     const parsed = await parseAssignBody(request);
+    // VA: Team Progress is view-only. Assign only via Project Manager (PM project link).
+    const actor = await resolveAdminActor(request);
+    if (actor?.payload.role === "virtual_assistant") {
+      if (parsed.boardScope === "team_progress" || !parsed.projectId) {
+        return NextResponse.json(
+          { error: "Virtual Assistants can view Team Progress but cannot assign tasks here" },
+          { status: 403 }
+        );
+      }
+    }
     if (!parsed.title) return NextResponse.json({ error: "Title required" }, { status: 400 });
     if (!parsed.assignedToId) {
       return NextResponse.json({ error: "Select an employee" }, { status: 400 });

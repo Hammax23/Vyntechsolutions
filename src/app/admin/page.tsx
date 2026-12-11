@@ -1091,7 +1091,7 @@ export default function AdminPage() {
             <OfferLetterSection sidebarOpen={sidebarOpen} />
           )}
           {activeSection === "workflow" && canSection("workflow") && (
-            <TeamProgressSection />
+            <TeamProgressSection viewOnly={adminUser?.role === "virtual_assistant"} />
           )}
           {activeSection === "client_invoices" && canSection("client_invoices") && (
             <ClientInvoiceSection
