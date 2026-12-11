@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { heatmapTone, isWeekendKey, todayKey, formatDuration, formatFileSize, workLinkLabel } from "@/lib/workflow-progress";
@@ -112,6 +112,9 @@ type TeamProgressSectionProps = {
 
 export default function TeamProgressSection({ viewOnly = false }: TeamProgressSectionProps) {
   const now = new Date();
+  /** Session-backed lock so VA never sees write UI even if prop is missed. */
+  const [roleViewOnly, setRoleViewOnly] = useState(viewOnly);
+  const isViewOnly = viewOnly || roleViewOnly;
   const [year, setYear] = useState(now.getFullYear());
   const [month, setMonth] = useState(now.getMonth() + 1);
   const [staffList, setStaffList] = useState<
@@ -241,6 +244,29 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
     }
   }, []);
 
+  useEffect(() => {
+    if (viewOnly) {
+      setRoleViewOnly(true);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/admin/auth", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data?.user?.role === "virtual_assistant") {
+          setRoleViewOnly(true);
+        }
+      } catch {
+        /* ignore */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [viewOnly]);
+
   useEffect(
     () => () => {
       if (toastTimer.current) clearTimeout(toastTimer.current);
@@ -270,7 +296,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   }, []);
 
   const createBoardProject = useCallback(async () => {
-    if (viewOnly) return;
+    if (isViewOnly) return;
     const name = newBoardName.trim();
     if (!name) {
       showToast("Project name likho", "error");
@@ -295,11 +321,11 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
     } finally {
       setCreatingBoard(false);
     }
-  }, [viewOnly, newBoardName, loadProjectOptions, showToast]);
+  }, [isViewOnly, newBoardName, loadProjectOptions, showToast]);
 
   const setBoardActive = useCallback(
     async (id: string, isActive: boolean) => {
-      if (viewOnly) return;
+      if (isViewOnly) return;
       const res = await fetch("/api/admin/workflow/board-projects", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
@@ -316,12 +342,12 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
       await loadProjectOptions();
       showToast(isActive ? "Project activated" : "Project paused", "success");
     },
-    [viewOnly, loadProjectOptions, showToast, taskForm.projectId]
+    [isViewOnly, loadProjectOptions, showToast, taskForm.projectId]
   );
 
   const deleteBoardProject = useCallback(
     async (id: string, name: string) => {
-      if (viewOnly) return;
+      if (isViewOnly) return;
       const ok = window.confirm(
         `Delete “${name}”?\n\nTasks linked to this board will stay, but the project link will be removed.`
       );
@@ -344,7 +370,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
       await loadProjectOptions();
       showToast(`“${name}” deleted`, "success");
     },
-    [viewOnly, loadProjectOptions, showToast, taskForm.projectId, focusProjectId]
+    [isViewOnly, loadProjectOptions, showToast, taskForm.projectId, focusProjectId]
   );
 
   const loadOverview = useCallback(async (y = yearRef.current, m = monthRef.current) => {
@@ -477,7 +503,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   };
 
   const purgeProgress = async () => {
-    if (viewOnly) return;
+    if (isViewOnly) return;
     if (!purgeUnlocked) {
       showToast("Unlock the danger zone first", "error");
       return;
@@ -556,7 +582,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   };
 
   const assignTask = async () => {
-    if (viewOnly) return;
+    if (isViewOnly) return;
     if (!taskForm.title.trim()) {
       showToast("Task title required", "error");
       return;
@@ -625,7 +651,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   };
 
   const createStaff = async () => {
-    if (viewOnly) return;
+    if (isViewOnly) return;
     setSaving(true);
     try {
       const res = await fetch("/api/admin/staff", {
@@ -648,7 +674,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   };
 
   const resetStaffPassword = async () => {
-    if (viewOnly) return;
+    if (isViewOnly) return;
     if (!resetId || resetPassword.length < 6) {
       showToast("New password must be 6+ characters", "error");
       return;
@@ -668,7 +694,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   };
 
   const toggleActive = async (id: string, isActive: boolean) => {
-    if (viewOnly) return;
+    if (isViewOnly) return;
     const res = await fetch("/api/admin/staff", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -769,7 +795,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
 
   return (
     <div className="admin-team-progress space-y-6 relative">
-      {viewOnly ? (
+      {isViewOnly ? (
         <div className="rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white/70">
           View only — calendar, day boards, and PDF export. Assign, employees, boards, and Danger zone are Owner-only.
         </div>
@@ -953,8 +979,8 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
         )}
       </div>
 
-      <div className={`grid grid-cols-1 gap-4 items-start ${viewOnly ? "" : "xl:grid-cols-[minmax(0,1fr)_300px]"}`}>
-      {!viewOnly ? (
+      <div className={`grid grid-cols-1 gap-4 items-start ${isViewOnly ? "" : "xl:grid-cols-[minmax(0,1fr)_300px]"}`}>
+      {!isViewOnly ? (
       <div className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-3">
         <div>
           <h3 className="text-white font-semibold text-sm">Assign task</h3>
@@ -1173,12 +1199,12 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
           <div>
             <h3 className="text-white font-semibold text-sm">Active projects</h3>
             <p className="text-white/35 text-xs mt-0.5">
-              {viewOnly
+              {isViewOnly
                 ? "Team Progress boards (view only)"
                 : "Only Team Progress boards (separate from Project Manager)"}
             </p>
           </div>
-          {!viewOnly ? (
+          {!isViewOnly ? (
           <div className="flex gap-2">
             <input
               className={`${input} flex-1 min-w-0`}
@@ -1222,7 +1248,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                         setFocusProjectId(p.id);
                         setExpandedTodayProject(p.id);
                       }}
-                      title={viewOnly ? "Filter Today by project" : "Select for assign + filter Today by project"}
+                      title={isViewOnly ? "Filter Today by project" : "Select for assign + filter Today by project"}
                     >
                       <p className="text-white text-sm font-medium leading-snug truncate">{p.projectName}</p>
                       <p className="text-white/40 text-[11px] mt-1 tabular-nums">
@@ -1231,7 +1257,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                           : `${p.taskCount || 0} task${(p.taskCount || 0) === 1 ? "" : "s"} total`}
                       </p>
                     </button>
-                    {!viewOnly ? (
+                    {!isViewOnly ? (
                     <div className="mt-2 flex flex-wrap gap-1.5">
                       <button
                         type="button"
@@ -1263,7 +1289,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
               })}
             </ul>
           )}
-          {!viewOnly && teamBoards.some((b) => b.isActive === false) ? (
+          {!isViewOnly && teamBoards.some((b) => b.isActive === false) ? (
             <div className="border-t border-white/10 p-3 space-y-2">
               <p className="text-[10px] uppercase tracking-wide text-white/35 font-semibold">Paused boards</p>
               {teamBoards
@@ -1392,7 +1418,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
               {!overview?.staff.length ? (
                 <tr>
                   <td colSpan={days + 1} className="px-3 py-8 text-center text-white/40">
-                    {viewOnly
+                    {isViewOnly
                       ? "No employees in Team Progress yet."
                       : "Add employees below. They sign in at /workflow."}
                   </td>
@@ -1513,7 +1539,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                         <p className="text-white/35 text-[10px] font-medium uppercase tracking-wide">
                           Attachments{t.attachments?.length ? ` (${t.attachments.length})` : ""}
                         </p>
-                        {!viewOnly ? (
+                        {!isViewOnly ? (
                         <label className={`${tpBtnXs} cursor-pointer`}>
                           Add files
                           <input
@@ -1579,7 +1605,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                               >
                                 Download
                               </a>
-                              {!viewOnly ? (
+                              {!isViewOnly ? (
                               <button
                                 type="button"
                                 className={`${tpBtnXs} shrink-0`}
@@ -1780,8 +1806,8 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
         </div>
       </div>
 
-      {!viewOnly ? (
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <div className={`grid grid-cols-1 gap-6 ${isViewOnly ? "" : "lg:grid-cols-2"}`}>
+        {!isViewOnly ? (
         <div className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-3">
           <h3 className="text-white font-semibold text-sm">Add employee</h3>
           <input className={input} placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
@@ -1822,10 +1848,14 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
             {saving ? "Saving…" : "Create account"}
           </button>
         </div>
+        ) : null}
 
         <div className="tp-staff-dir bg-white/[0.03] border border-white/10 rounded-xl overflow-hidden">
           <div className="p-4 border-b border-white/10">
             <h3 className="text-white font-semibold text-sm">Staff directory</h3>
+            {isViewOnly ? (
+              <p className="text-white/35 text-xs mt-0.5">View boards only — password and account controls are Owner-only.</p>
+            ) : null}
           </div>
           <div className="max-h-72 overflow-y-auto">
             {staffList.map((s) => (
@@ -1844,7 +1874,11 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                       >
                         View board
                       </button>
-                    ) : null}
+                    ) : (
+                      <span className="text-white/35 text-[11px] px-1">Inactive</span>
+                    )}
+                    {!isViewOnly ? (
+                    <>
                     <button
                       type="button"
                       onClick={() => {
@@ -1863,9 +1897,11 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                     >
                       {s.isActive ? "Deactivate" : "Activate"}
                     </button>
+                    </>
+                    ) : null}
                   </div>
                 </div>
-                {resetId === s.id ? (
+                {!isViewOnly && resetId === s.id ? (
                   <div className="flex gap-2">
                     <div className="relative flex-1 min-w-0">
                       <input
@@ -1905,9 +1941,8 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
           </div>
         </div>
       </div>
-      ) : null}
 
-      {!viewOnly ? (
+      {!isViewOnly ? (
       <div className="border border-red-500/25 rounded-xl overflow-hidden bg-red-500/[0.04]">
         <button
           type="button"
@@ -2108,3 +2143,4 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
     </div>
   );
 }
+
