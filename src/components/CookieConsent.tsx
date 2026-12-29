@@ -52,7 +52,8 @@ export default function CookieConsent() {
   const hideOnApp =
     pathname?.startsWith("/admin") ||
     pathname?.startsWith("/workflow") ||
-    pathname?.startsWith("/vynrank");
+    pathname?.startsWith("/vynrank") ||
+    pathname?.startsWith("/portal");
   const [showCustomize, setShowCustomize] = useState(false);
   const [cookieTitle, setCookieTitle] = useState("We value your privacy");
   const [cookieBody, setCookieBody] = useState(

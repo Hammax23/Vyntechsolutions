@@ -8,6 +8,7 @@ export type AdminSection =
   | "offer_letters"
   | "invoices"
   | "client_invoices"
+  | "customer_portal"
   | "virtual_assistants";
 
 const OWNER_SECTIONS: AdminSection[] = [
@@ -17,12 +18,13 @@ const OWNER_SECTIONS: AdminSection[] = [
   "careers",
   "offer_letters",
   "client_invoices",
+  "customer_portal",
   "invoices",
   "virtual_assistants",
 ];
 
 /** VA: Team Progress is view + PDF export only (no assign / staff / purge / board writes). */
-const VA_SECTIONS: AdminSection[] = ["quotes", "projects", "client_invoices", "workflow"];
+const VA_SECTIONS: AdminSection[] = ["quotes", "projects", "client_invoices", "customer_portal", "workflow"];
 
 export function sectionsForRole(role: AdminRole): AdminSection[] {
   return role === "owner" ? [...OWNER_SECTIONS] : [...VA_SECTIONS];
@@ -75,6 +77,11 @@ export function canAccessAdminApi(
     if (path === "/api/admin/billing-invoices/record-payment") {
       return false; // Owner only (middleware allows owner before this; VA denied)
     }
+    return true;
+  }
+
+  // Customer portal — VA can operate records; owner-only actions are enforced in route handlers
+  if (path === "/api/admin/portal" || path.startsWith("/api/admin/portal/")) {
     return true;
   }
 

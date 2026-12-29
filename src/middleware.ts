@@ -5,6 +5,7 @@ import {
   verifyVynRankSession,
   vynrankCookieName,
 } from "@/lib/vynrank/session";
+import { portalCookieName, verifyPortalSession } from "@/lib/portal/session";
 import {
   canAccessVynRankPath,
   defaultPathForRole,
@@ -66,6 +67,42 @@ export async function middleware(request: NextRequest) {
     const session = await verifyVynRankSession(token);
     if (!session) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+  }
+
+  const portalApi = pathname.replace(/\/+$/, "") || pathname;
+  if (portalApi === "/api/portal/auth" || portalApi.startsWith("/api/portal/auth/")) {
+    return NextResponse.next();
+  }
+  if (pathname.startsWith("/api/portal")) {
+    const token = request.cookies.get(portalCookieName())?.value;
+    const session = await verifyPortalSession(token);
+    if (!session) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+  }
+
+  if (pathname.startsWith("/portal")) {
+    const isPublic =
+      pathname === "/portal/login" ||
+      pathname.startsWith("/portal/login/") ||
+      pathname === "/portal/invite" ||
+      pathname.startsWith("/portal/invite/") ||
+      pathname === "/portal/reset" ||
+      pathname.startsWith("/portal/reset/");
+    const token = request.cookies.get(portalCookieName())?.value;
+    const session = await verifyPortalSession(token);
+    if (isPublic) {
+      const expired = request.nextUrl.searchParams.get("expired") === "1";
+      if (session && !expired && pathname.startsWith("/portal/login")) {
+        return NextResponse.redirect(new URL("/portal", request.url));
+      }
+      return NextResponse.next();
+    }
+    if (!session) {
+      const login = new URL("/portal/login", request.url);
+      login.searchParams.set("next", pathname);
+      return NextResponse.redirect(login);
     }
   }
 

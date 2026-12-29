@@ -53,6 +53,11 @@ export const DEFAULT_TIMELINE_OPTIONS = [
   "Not sure yet",
 ];
 
+const SERVICE_SLUG_LABELS: Record<string, string> = {
+  "ai-ml-solutions": "AI Integration Services",
+  "ai-integration-services": "AI Integration Services",
+};
+
 export function resolveServiceLabels(
   configServices: string[],
   cmsServices: { slug?: string; title?: string }[]
@@ -64,7 +69,7 @@ export function resolveServiceLabels(
   );
   return configServices.map((item) => {
     if (item.includes("-")) {
-      return bySlug.get(item) || item;
+      return bySlug.get(item) || SERVICE_SLUG_LABELS[item] || item;
     }
     return item;
   });

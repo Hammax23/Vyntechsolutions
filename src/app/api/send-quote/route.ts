@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
 import fs from 'fs';
 import path from 'path';
+import { syncQuoteToGhl } from '@/lib/ghl-quote';
 
 // Email configuration - Update these with your actual SMTP credentials
 const transporter = nodemailer.createTransport({
@@ -21,6 +22,7 @@ function getAdminEmailTemplate(data: {
   phone: string;
   companyName: string;
   companyUrl: string;
+  jobTitle?: string;
   region?: string;
   budget?: string;
   timeline?: string;
@@ -100,6 +102,14 @@ function getAdminEmailTemplate(data: {
                           <span style="color: #1a1a2e; font-size: 16px; font-weight: 500;">${data.companyName || 'Not provided'}</span>
                         </td>
                       </tr>
+                      ${data.jobTitle ? `
+                      <tr>
+                        <td colspan="2" style="padding: 8px 0;">
+                          <span style="color: #6b7280; font-size: 12px; text-transform: uppercase; letter-spacing: 1px;">Role</span><br>
+                          <span style="color: #1a1a2e; font-size: 16px; font-weight: 500;">${data.jobTitle}</span>
+                        </td>
+                      </tr>
+                      ` : ''}
                       ${data.companyUrl ? `
                       <tr>
                         <td colspan="2" style="padding: 8px 0;">
@@ -378,6 +388,7 @@ function saveSubmission(data: {
   phone: string;
   companyName: string;
   companyUrl: string;
+  jobTitle?: string;
   region?: string;
   budget?: string;
   timeline?: string;
@@ -417,6 +428,7 @@ export async function POST(request: NextRequest) {
       phone,
       companyName,
       companyUrl,
+      jobTitle,
       region,
       budget,
       timeline,
@@ -432,6 +444,7 @@ export async function POST(request: NextRequest) {
       phone,
       companyName,
       companyUrl,
+      jobTitle,
       region,
       budget,
       timeline,
@@ -440,42 +453,64 @@ export async function POST(request: NextRequest) {
       hearAbout,
     });
 
-    // Send email to admin
-    await transporter.sendMail({
-      from: `"VynTech Solutions Website" <${process.env.SMTP_USER}>`,
-      to: 'info@vyntechsolutions.ca',
-      subject: `🚀 New Quote Request from ${fullName}`,
-      html: getAdminEmailTemplate({
+    try {
+      await syncQuoteToGhl({
         fullName,
         email,
         phone,
         companyName,
         companyUrl,
+        jobTitle,
         region,
         budget,
         timeline,
         services,
         projectDetails,
         hearAbout,
-      }),
-    });
+      });
+    } catch (ghlError) {
+      console.error('GHL quote sync failed:', ghlError);
+    }
 
-    // Send confirmation email to user
-    await transporter.sendMail({
-      from: `"VynTech Solutions" <${process.env.SMTP_USER}>`,
-      to: email,
-      subject: `Thank You for Your Quote Request - VynTech Solutions`,
-      html: getUserConfirmationTemplate({
-        fullName,
-        services,
-      }),
-    });
+    try {
+      await transporter.sendMail({
+        from: `"VynTech Solutions Website" <${process.env.SMTP_USER}>`,
+        to: 'info@vyntechsolutions.ca',
+        subject: `🚀 New Quote Request from ${fullName}`,
+        html: getAdminEmailTemplate({
+          fullName,
+          email,
+          phone,
+          companyName,
+          companyUrl,
+          jobTitle,
+          region,
+          budget,
+          timeline,
+          services,
+          projectDetails,
+          hearAbout,
+        }),
+      });
 
-    return NextResponse.json({ success: true, message: 'Emails sent successfully' });
+      await transporter.sendMail({
+        from: `"VynTech Solutions" <${process.env.SMTP_USER}>`,
+        to: email,
+        subject: `Thank You for Your Quote Request - VynTech Solutions`,
+        html: getUserConfirmationTemplate({
+          fullName,
+          services,
+        }),
+      });
+    } catch (emailError) {
+      console.error('Quote saved, but email failed:', emailError);
+    }
+
+    return NextResponse.json({ success: true, message: 'Quote request saved' });
   } catch (error) {
-    console.error('Error sending email:', error);
+    console.error('Error saving quote request:', error);
     return NextResponse.json(
-      { success: false, message: 'Failed to send email' },
+      { success: false, message: 'Failed to save quote request' },
       { status: 500 }
     );
   }

@@ -50,7 +50,8 @@ export default function LetsTalkBusiness() {
     pathname?.startsWith("/workflow") ||
     pathname?.startsWith("/vynrank") ||
     pathname?.startsWith("/quote") ||
-    pathname?.startsWith("/verify");
+    pathname?.startsWith("/verify") ||
+    pathname?.startsWith("/portal");
 
   // Listen for custom event to open the panel
   useEffect(() => {
@@ -130,6 +131,7 @@ export default function LetsTalkBusiness() {
           phone: `${formData.phoneCode} ${formData.phoneNumber}`,
           companyName: formData.companyName,
           companyUrl: formData.companyUrl,
+          region: formData.region,
           services: formData.services,
           projectDetails: formData.projectDetails,
           hearAbout: formData.hearAbout,

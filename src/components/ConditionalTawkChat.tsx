@@ -10,7 +10,8 @@ export default function ConditionalTawkChat() {
     pathname?.startsWith("/workflow") ||
     pathname?.startsWith("/vynrank") ||
     pathname?.startsWith("/quote") ||
-    pathname?.startsWith("/verify");
+    pathname?.startsWith("/verify") ||
+    pathname?.startsWith("/portal");
 
   if (hideChat) return null;
 

@@ -28,7 +28,8 @@ export default function TimedCTAPopup() {
     pathname?.startsWith("/workflow") ||
     pathname?.startsWith("/vynrank") ||
     pathname?.startsWith("/quote") ||
-    pathname?.startsWith("/verify");
+    pathname?.startsWith("/verify") ||
+    pathname?.startsWith("/portal");
 
   useEffect(() => {
     if (hideWidgets) return;

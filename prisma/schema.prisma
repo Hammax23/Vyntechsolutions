@@ -65,6 +65,7 @@ model Project {
   workflowTasks   WorkflowTask[]
   clientUpdates   ProjectClientUpdate[]
   billingInvoices BillingInvoice[]
+  customerProperties CustomerProperty[]
 }
 
 /// Email status updates sent to the client from Project Manager
@@ -560,4 +561,205 @@ model VynRankTask {
 
   @@index([projectId, status])
   @@index([assigneeId, status])
+}
+
+/// Customer organization for the independent client portal
+model CustomerOrg {
+  id           String   @id @default(cuid())
+  name         String
+  billingEmail String
+  billingPhone String?
+  status       String   @default("invited") // invited | active | suspended | transferred | archived
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  users      CustomerUser[]
+  properties CustomerProperty[]
+  support    CustomerSupportRequest[]
+  transfers  CustomerTransferRequest[]
+  audit      CustomerAuditEvent[]
+
+  @@index([billingEmail])
+  @@index([status])
+}
+
+model CustomerUser {
+  id              String    @id @default(cuid())
+  orgId           String
+  org             CustomerOrg @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  name            String
+  email           String    @unique
+  passwordHash    String?
+  role            String    @default("owner") // owner | billing | technical | viewer
+  status          String    @default("invited") // invited | active | disabled
+  inviteTokenHash String?
+  inviteExpiresAt DateTime?
+  resetTokenHash  String?
+  resetExpiresAt  DateTime?
+  mfaCodeHash     String?
+  mfaExpiresAt    DateTime?
+  failedLogins    Int       @default(0)
+  lockedUntil     DateTime?
+  lastLoginAt     DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  supportRequests CustomerSupportRequest[]
+  transferRequests CustomerTransferRequest[]
+
+  @@index([orgId, status])
+}
+
+model CustomerProperty {
+  id        String  @id @default(cuid())
+  orgId     String
+  org       CustomerOrg @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  projectId String?
+  project   Project? @relation(fields: [projectId], references: [id], onDelete: SetNull)
+
+  name           String
+  serviceType    String  @default("web-development")
+  platformType   String  @default("custom") // platforms listed for the selected VynTech service
+  productionUrl  String?
+  stagingUrl     String?
+  status         String  @default("onboarding")
+  ownershipStatus String @default("locked") // locked | owned
+  ownershipUnlockedAt DateTime?
+  ownershipUnlockedBy String?
+  paidInvoiceRefs String?
+  fullPaymentConfirmed Boolean @default(false)
+  handoverReady  Boolean @default(false)
+  inventoryComplete Boolean @default(false)
+  transferFrozen Boolean @default(false)
+
+  domainName     String?
+  registrar      String?
+  domainExpiry   DateTime?
+  nameservers    String?
+  registrant     String?
+  dnsHost        String?
+  domainLockUntil DateTime?
+  domainManagedBy String @default("vyntech") // vyntech | customer
+  domainAuthCipher String?
+
+  hostingProvider String?
+  hostingPlan     String?
+  hostingRenewalAt DateTime?
+  sslStatus       String?
+  sslExpiry       DateTime?
+  environmentNotes String?
+
+  emailProvider String?
+  mailboxes     String?
+  emailDnsStatus String?
+  emailRenewalAt DateTime?
+  emailIncluded Boolean @default(true)
+
+  sourceLocation String?
+  databaseType   String?
+  fileStorageLocation String?
+  backupSchedule String?
+  backupRetention String?
+  lastBackupAt   DateTime?
+  lastBackupStatus String?
+  lastRestoreTestAt DateTime?
+  backupLocation String?
+  licenses       String?
+  handoverNotes  String?
+
+  capSourceExport Boolean @default(true)
+  capDatabaseExport Boolean @default(true)
+  capMailboxExport Boolean @default(true)
+  capDomainTransfer Boolean @default(true)
+  capPlatformOwnerTransfer Boolean @default(false)
+
+  managedHosting Boolean @default(true)
+  managedEmail Boolean @default(true)
+  managedRenewals Boolean @default(true)
+  managedMaintenance Boolean @default(false)
+  serviceSuspended Boolean @default(false)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  assets    CustomerHandoverAsset[]
+  support   CustomerSupportRequest[]
+  transfers CustomerTransferRequest[]
+
+  @@index([orgId, status])
+  @@index([projectId])
+  @@index([ownershipStatus])
+}
+
+model CustomerHandoverAsset {
+  id         String   @id @default(cuid())
+  propertyId String
+  property   CustomerProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  kind       String // client_upload | files | source | database | backup | receipt | other
+  fileName   String
+  storagePath String
+  mimeType   String
+  byteSize   Int
+  checksum   String?
+  availableBeforeOwnership Boolean @default(false)
+  uploadedBy String?
+  createdAt  DateTime @default(now())
+
+  @@index([propertyId, kind])
+}
+
+model CustomerSupportRequest {
+  id         String   @id @default(cuid())
+  orgId      String
+  org        CustomerOrg @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  propertyId String?
+  property   CustomerProperty? @relation(fields: [propertyId], references: [id], onDelete: SetNull)
+  userId     String
+  user       CustomerUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject    String
+  message    String
+  status     String   @default("open") // open | in_progress | closed
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([orgId, status])
+}
+
+model CustomerTransferRequest {
+  id         String   @id @default(cuid())
+  orgId      String
+  org        CustomerOrg @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  propertyId String
+  property   CustomerProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  userId     String
+  user       CustomerUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+  moveHosting Boolean @default(false)
+  moveDomain  Boolean @default(false)
+  moveEmail   Boolean @default(false)
+  moveMaintenance Boolean @default(false)
+  status     String   @default("submitted") // submitted | identity_checked | package_ready | downloaded | cutover | confirmed | closed | cancelled
+  customerNote String?
+  staffNote  String?
+  domainAuthReleasedAt DateTime?
+  confirmedAt DateTime?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([orgId, status])
+  @@index([propertyId, status])
+}
+
+model CustomerAuditEvent {
+  id         String   @id @default(cuid())
+  orgId      String?
+  org        CustomerOrg? @relation(fields: [orgId], references: [id], onDelete: SetNull)
+  propertyId String?
+  actorType  String // customer | staff | system
+  actorId    String?
+  action     String
+  meta       Json?
+  createdAt  DateTime @default(now())
+
+  @@index([orgId, createdAt])
+  @@index([action, createdAt])
 }

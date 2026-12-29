@@ -52,6 +52,13 @@ const VirtualAssistantsSection = dynamic(
   }
 );
 
+const CustomerPortalSection = dynamic(() => import("@/components/admin/CustomerPortalSection"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center h-64 text-white/40 text-sm">Loading client portal...</div>
+  ),
+});
+
 type AdminSection =
   | "quotes"
   | "projects"
@@ -60,6 +67,7 @@ type AdminSection =
   | "offer_letters"
   | "invoices"
   | "client_invoices"
+  | "customer_portal"
   | "virtual_assistants";
 
 type AdminUserInfo = {
@@ -77,6 +85,10 @@ interface QuoteSubmission {
   phone: string;
   companyName: string;
   companyUrl: string;
+  jobTitle?: string;
+  region?: string;
+  budget?: string;
+  timeline?: string;
   services: string[];
   projectDetails: string;
   hearAbout: string;
@@ -670,6 +682,14 @@ export default function AdminPage() {
             {sidebarOpen && <span className="text-sm font-medium">Offer Letters</span>}
           </button>
           ) : null}
+          {canSection("customer_portal") ? (
+          <button onClick={() => goSection("customer_portal")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${activeSection === "customer_portal" ? "bg-[#0055FF]/20 border-l-2 border-[#00B4FF] text-white" : "text-white/50 hover:text-white hover:bg-white/5"}`}>
+            <svg className={`w-5 h-5 ${activeSection === "customer_portal" ? "text-[#00B4FF]" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.5 20.118a7.5 7.5 0 0115 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
+            </svg>
+            {sidebarOpen && <span className="text-sm font-medium">Client Portal</span>}
+          </button>
+          ) : null}
           {canSection("client_invoices") ? (
           <button onClick={() => goSection("client_invoices")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${activeSection === "client_invoices" ? "bg-[#0055FF]/20 border-l-2 border-[#00B4FF] text-white" : "text-white/50 hover:text-white hover:bg-white/5"}`}>
             <svg className={`w-5 h-5 ${activeSection === "client_invoices" ? "text-[#00B4FF]" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -736,6 +756,8 @@ export default function AdminPage() {
                           ? "Offer Letters"
                           : activeSection === "client_invoices"
                             ? "Client Invoice"
+                            : activeSection === "customer_portal"
+                              ? "Client Portal"
                             : activeSection === "virtual_assistants"
                               ? "Virtual Assistants"
                             : "Company Expenses"}
@@ -753,6 +775,8 @@ export default function AdminPage() {
                           ? "Generate client & internal quotation PDFs"
                           : activeSection === "client_invoices"
                             ? "Create, email PDF, Stripe pay links, and track status"
+                            : activeSection === "customer_portal"
+                              ? "Customer logins, ownership, handover, and transfers"
                             : "Salary slips & internal expense vouchers"}
                 </p>
               </div>
@@ -914,6 +938,35 @@ export default function AdminPage() {
                         </div>
                       </a>
                     </div>
+
+                    {(selectedSubmission.jobTitle || selectedSubmission.region || selectedSubmission.budget || selectedSubmission.timeline) && (
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {selectedSubmission.jobTitle && (
+                          <div className="bg-white/[0.03] border border-white/10 rounded-lg p-4">
+                            <p className="text-white/40 text-xs">Role</p>
+                            <p className="text-white text-sm font-medium">{selectedSubmission.jobTitle}</p>
+                          </div>
+                        )}
+                        {selectedSubmission.region && (
+                          <div className="bg-white/[0.03] border border-white/10 rounded-lg p-4">
+                            <p className="text-white/40 text-xs">Region</p>
+                            <p className="text-white text-sm font-medium">{selectedSubmission.region}</p>
+                          </div>
+                        )}
+                        {selectedSubmission.budget && (
+                          <div className="bg-white/[0.03] border border-white/10 rounded-lg p-4">
+                            <p className="text-white/40 text-xs">Budget</p>
+                            <p className="text-white text-sm font-medium">{selectedSubmission.budget}</p>
+                          </div>
+                        )}
+                        {selectedSubmission.timeline && (
+                          <div className="bg-white/[0.03] border border-white/10 rounded-lg p-4">
+                            <p className="text-white/40 text-xs">Timeline</p>
+                            <p className="text-white text-sm font-medium">{selectedSubmission.timeline}</p>
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {selectedSubmission.companyUrl && (
                       <a href={selectedSubmission.companyUrl} target="_blank" rel="noopener noreferrer" className="flex items-center gap-3 bg-white/[0.03] border border-white/10 rounded-lg p-4">
@@ -1104,6 +1157,9 @@ export default function AdminPage() {
           )}
           {activeSection === "virtual_assistants" && canSection("virtual_assistants") && (
             <VirtualAssistantsSection />
+          )}
+          {activeSection === "customer_portal" && canSection("customer_portal") && (
+            <CustomerPortalSection isOwner={adminUser?.role === "owner"} />
           )}
         </div>
       </main>
