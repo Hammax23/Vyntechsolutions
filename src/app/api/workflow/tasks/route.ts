@@ -11,6 +11,8 @@ import {
 } from "@/lib/workflow-progress";
 import { notSystemStaffWhere, requireStaff } from "@/lib/workflow-auth";
 import { persistTaskFiles, removeTaskUploadDir } from "@/lib/workflow-attachments";
+import { engagementForBoard, rosterStaffIds, staffCanUseSeoBoard } from "@/lib/seo/access";
+import { SEO_BOARD_SOURCE } from "@/lib/seo/constants";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -96,17 +98,18 @@ async function assertAssigneeOnProject(projectId: string, _assigneeId: string) {
   if (!project) {
     return { error: "Project not found", status: 400 as const };
   }
-  // Daily Progress only links Team Progress boards — never Project Manager.
-  if (project.source !== "team_progress") {
+  const source = project.source;
+  // Daily Progress links Team Progress boards and roster-scoped SEO boards — never Project Manager.
+  if (project.source !== "team_progress" && project.source !== SEO_BOARD_SOURCE) {
     return {
-      error: "Use a Team Progress project (Project Manager boards are separate)",
+      error: "Use a Team Progress or SEO project (Project Manager boards are separate)",
       status: 400 as const,
     };
   }
   if (project.status === "completed" || project.status === "on_hold") {
     return { error: "Project is not active", status: 400 as const };
   }
-  return { projectId: project.id };
+  return { projectId: project.id, source };
 }
 
 export async function GET(request: NextRequest) {
@@ -116,8 +119,22 @@ export async function GET(request: NextRequest) {
   const date = request.nextUrl.searchParams.get("date");
   const inbox = request.nextUrl.searchParams.get("inbox") === "1";
 
+  const leadBoards =
+    me.role === "team_lead"
+      ? (
+          await prisma.seoEngagement.findMany({
+            where: { teamLeadId: me.id },
+            select: { workflowProjectId: true },
+          })
+        ).map((item) => item.workflowProjectId)
+      : [];
+
   const visibility = {
-    OR: [{ assignedToId: me.id }, { createdById: me.id }],
+    OR: [
+      { assignedToId: me.id },
+      { createdById: me.id },
+      ...(leadBoards.length ? [{ projectId: { in: leadBoards } }] : []),
+    ],
   };
 
   const where = inbox
@@ -156,6 +173,16 @@ export async function POST(request: NextRequest) {
   if ("error" in projectCheck) {
     return NextResponse.json({ error: projectCheck.error }, { status: projectCheck.status });
   }
+  if (projectCheck.source === SEO_BOARD_SOURCE) {
+    const allowed = await staffCanUseSeoBoard(me.id, parsed.projectId);
+    if (!allowed) {
+      return NextResponse.json({ error: "This SEO board is not assigned to you." }, { status: 403 });
+    }
+    const roster = await rosterStaffIds((await engagementForBoard(parsed.projectId))!.id);
+    if (!roster.includes(assignee.id)) {
+      return NextResponse.json({ error: "Assign SEO work to someone on this engagement roster." }, { status: 400 });
+    }
+  }
 
   if (!isValidIsoDate(parsed.workDate)) {
     return NextResponse.json({ error: "Invalid work date" }, { status: 400 });
@@ -165,21 +192,24 @@ export async function POST(request: NextRequest) {
   const priority = PRIORITIES.has(parsed.priority) ? parsed.priority : "medium";
   const now = new Date();
 
-  if (!parsed.workLink.trim()) {
+  const seoBoard = projectCheck.source === SEO_BOARD_SOURCE;
+  if (!parsed.workLink.trim() && !seoBoard) {
     return NextResponse.json({ error: "Work link is required" }, { status: 400 });
   }
-  let workLink: string;
-  try {
-    const normalized = normalizeWorkLink(parsed.workLink);
-    if (!normalized) {
-      return NextResponse.json({ error: "Work link is required" }, { status: 400 });
+  let workLink: string | null = null;
+  if (parsed.workLink.trim()) {
+    try {
+      const normalized = normalizeWorkLink(parsed.workLink);
+      if (!normalized && !seoBoard) {
+        return NextResponse.json({ error: "Work link is required" }, { status: 400 });
+      }
+      workLink = normalized;
+    } catch (e) {
+      return NextResponse.json(
+        { error: e instanceof Error ? e.message : "Invalid work link" },
+        { status: 400 }
+      );
     }
-    workLink = normalized;
-  } catch (e) {
-    return NextResponse.json(
-      { error: e instanceof Error ? e.message : "Invalid work link" },
-      { status: 400 }
-    );
   }
 
   const task = await prisma.workflowTask.create({
@@ -229,7 +259,11 @@ export async function PATCH(request: NextRequest) {
 
   const existing = await prisma.workflowTask.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (existing.assignedToId !== me.id && existing.createdById !== me.id) {
+  const leadOnBoard =
+    me.role === "team_lead" && existing.projectId
+      ? Boolean(await engagementForBoard(existing.projectId).then((row) => row?.teamLeadId === me.id))
+      : false;
+  if (existing.assignedToId !== me.id && existing.createdById !== me.id && !leadOnBoard) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 
@@ -258,6 +292,15 @@ export async function PATCH(request: NextRequest) {
       where: { id: body.assignedToId, isActive: true, ...notSystemStaffWhere() },
     });
     if (!assignee) return NextResponse.json({ error: "Assignee not found" }, { status: 400 });
+    if (existing.projectId) {
+      const board = await engagementForBoard(existing.projectId);
+      if (board) {
+        const roster = await rosterStaffIds(board.id);
+        if (!roster.includes(assignee.id)) {
+          return NextResponse.json({ error: "Assign SEO work to someone on this engagement roster." }, { status: 400 });
+        }
+      }
+    }
     data.assignedToId = assignee.id;
   }
 
@@ -324,7 +367,11 @@ export async function DELETE(request: NextRequest) {
 
   const existing = await prisma.workflowTask.findUnique({ where: { id } });
   if (!existing) return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (existing.createdById !== me.id && existing.assignedToId !== me.id) {
+  const leadOnBoard =
+    me.role === "team_lead" && existing.projectId
+      ? Boolean(await engagementForBoard(existing.projectId).then((row) => row?.teamLeadId === me.id))
+      : false;
+  if (existing.createdById !== me.id && existing.assignedToId !== me.id && !leadOnBoard) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

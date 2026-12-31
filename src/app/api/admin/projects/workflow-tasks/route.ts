@@ -28,7 +28,7 @@ export async function GET(request: NextRequest) {
     if (!project) {
       return NextResponse.json({ error: "Project not found" }, { status: 404 });
     }
-    if (project.source === "team_progress") {
+    if (project.source === "team_progress" || project.source === "seo") {
       return NextResponse.json({ error: "Not a Project Manager project" }, { status: 404 });
     }
 

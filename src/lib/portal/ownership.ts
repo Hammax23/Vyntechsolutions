@@ -1,6 +1,9 @@
+import { deriveBillingStatus } from "@/lib/admin/billing-invoice-status";
 import prisma from "@/lib/prisma";
+import { loadPortalInvoices } from "@/lib/portal/data";
 import {
   isHostedStorePlatform,
+  isSeoService,
   serviceUsesBackup,
   serviceUsesDomain,
   serviceUsesEmail,
@@ -13,51 +16,101 @@ export type PaymentCheck = {
   invoiceRefs: string[];
 };
 
-export async function checkPropertyPayment(property: {
-  id: string;
-  projectId: string | null;
-  fullPaymentConfirmed: boolean;
-}): Promise<PaymentCheck> {
-  if (!property.projectId) {
-    return {
-      paid: property.fullPaymentConfirmed,
-      detail: property.fullPaymentConfirmed
-        ? "Full payment confirmed by VynTech."
-        : "Full payment is not confirmed yet.",
-      invoiceRefs: [],
-    };
-  }
+function invoicePaid(invoice: {
+  status: string;
+  dueDate: Date | null;
+  amountPaid: number;
+  lineItems: unknown;
+  discountPercent: number;
+  hstPercent: number;
+}): boolean {
+  return (
+    deriveBillingStatus({
+      status: invoice.status,
+      dueDate: invoice.dueDate,
+      amountPaid: invoice.amountPaid,
+      lineItems: invoice.lineItems,
+      discountPercent: invoice.discountPercent,
+      hstPercent: invoice.hstPercent,
+    }) === "paid"
+  );
+}
 
-  const [payments, invoices] = await Promise.all([
-    prisma.projectPayment.findMany({
-      where: { projectId: property.projectId },
-      select: { status: true, label: true },
+type PortalInvoiceRecord = Awaited<ReturnType<typeof loadPortalInvoices>>[number];
+
+export type PaymentContext = {
+  invoices: PortalInvoiceRecord[];
+  websiteProjectIds: string[];
+  seoWorkflowProjectIds: string[];
+  deliveryPropertyCount: number;
+};
+
+export async function loadPaymentContext(orgId: string): Promise<PaymentContext> {
+  const [invoices, properties, engagements] = await Promise.all([
+    loadPortalInvoices(orgId),
+    prisma.customerProperty.findMany({
+      where: { orgId },
+      select: { projectId: true, serviceType: true },
     }),
-    prisma.billingInvoice.findMany({
-      where: {
-        projectId: property.projectId,
-        deletedAt: null,
-        status: { not: "cancelled" },
-      },
-      select: { invoiceNumber: true, status: true },
+    prisma.seoEngagement.findMany({
+      where: { orgId },
+      select: { workflowProjectId: true },
     }),
   ]);
+  return {
+    invoices,
+    websiteProjectIds: properties.map((item) => item.projectId).filter((id): id is string => Boolean(id)),
+    seoWorkflowProjectIds: engagements.map((item) => item.workflowProjectId),
+    deliveryPropertyCount: properties.filter((item) => !isSeoService(item.serviceType)).length,
+  };
+}
 
-  const unpaidPayments = payments.filter((item) => item.status !== "paid");
-  const unpaidInvoices = invoices.filter((item) => item.status !== "paid");
-  const invoiceRefs = invoices.filter((item) => item.status === "paid").map((item) => item.invoiceNumber);
-
-  if (payments.length === 0 && invoices.length === 0) {
-    return {
-      paid: property.fullPaymentConfirmed,
-      detail: property.fullPaymentConfirmed
-        ? "Full payment confirmed by VynTech."
-        : "No paid project invoices are linked yet.",
-      invoiceRefs,
-    };
+function invoicesForProperty(
+  property: { projectId: string | null; serviceType?: string | null },
+  context: PaymentContext
+): PortalInvoiceRecord[] {
+  if (isSeoService(property.serviceType)) {
+    return context.invoices.filter((invoice) => {
+      if (!invoice.projectId) return true;
+      if (context.websiteProjectIds.includes(invoice.projectId)) return false;
+      return context.seoWorkflowProjectIds.includes(invoice.projectId);
+    });
   }
+  const linked = property.projectId
+    ? context.invoices.filter((invoice) => invoice.projectId === property.projectId)
+    : [];
+  if (context.deliveryPropertyCount <= 1) {
+    return [...linked, ...context.invoices.filter((invoice) => !invoice.projectId)];
+  }
+  return linked;
+}
 
-  if (unpaidPayments.length > 0 || unpaidInvoices.length > 0) {
+export async function checkPropertyPayment(
+  property: {
+    id: string;
+    orgId: string;
+    projectId: string | null;
+    fullPaymentConfirmed: boolean;
+    serviceType?: string | null;
+  },
+  context?: PaymentContext
+): Promise<PaymentCheck> {
+  const paymentContext = context || (await loadPaymentContext(property.orgId));
+  const seo = isSeoService(property.serviceType);
+  const relevant = invoicesForProperty(property, paymentContext);
+  const payments = property.projectId
+    ? await prisma.projectPayment.findMany({
+        where: { projectId: property.projectId },
+        select: { status: true, label: true, amount: true },
+      })
+    : [];
+
+  const billedPayments = payments.filter((item) => item.amount > 0);
+  const unpaidPayments = billedPayments.filter((item) => item.status !== "paid");
+  const unpaidInvoices = relevant.filter((invoice) => !invoicePaid(invoice));
+  const invoiceRefs = relevant.filter((invoice) => invoicePaid(invoice)).map((invoice) => invoice.invoiceNumber);
+
+  if (unpaidInvoices.length > 0 || unpaidPayments.length > 0) {
     return {
       paid: false,
       detail: "One or more project payments or invoices are still unpaid.",
@@ -65,9 +118,21 @@ export async function checkPropertyPayment(property: {
     };
   }
 
+  if (relevant.length > 0 || billedPayments.length > 0) {
+    return {
+      paid: true,
+      detail: "Linked project payments and invoices are paid.",
+      invoiceRefs,
+    };
+  }
+
   return {
-    paid: true,
-    detail: "Linked project payments and invoices are paid.",
+    paid: property.fullPaymentConfirmed,
+    detail: property.fullPaymentConfirmed
+      ? "Full payment confirmed by VynTech."
+      : seo
+        ? "No issued invoices are linked yet."
+        : "Full payment is not confirmed yet.",
     invoiceRefs,
   };
 }
@@ -97,7 +162,7 @@ export function inventoryGaps(property: {
   if (serviceType === "mobile-app-development" && !property.productionUrl) {
     gaps.push("App Store or Play Store URL is not recorded.");
   }
-  if (serviceUsesDomain(serviceType)) {
+  if (serviceUsesDomain(serviceType) && serviceType !== "seo-digital-marketing") {
     if (!property.domainName) gaps.push("Domain name is not recorded.");
     if (property.domainManagedBy !== "customer" && !property.registrant) {
       gaps.push("Domain registrant is not recorded.");
@@ -114,6 +179,9 @@ export function inventoryGaps(property: {
   if (serviceUsesBackup(serviceType)) {
     if (!property.backupSchedule) gaps.push("Backup schedule is not recorded.");
     if (!isSuccessfulBackup(property.lastBackupStatus)) gaps.push("A successful backup is not recorded.");
+  }
+  if (serviceType === "seo-digital-marketing") {
+    return gaps;
   }
   if (!property.licenses) gaps.push("Licenses and third-party accounts are not listed.");
   if (!property.handoverNotes) gaps.push("Handover package contents are not listed.");

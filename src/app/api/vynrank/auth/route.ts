@@ -63,6 +63,12 @@ async function issueSessionForUser(user: {
   if (!user.isActive || !isVynRankRole(user.role)) {
     return NextResponse.json({ error: "Account role is invalid" }, { status: 403 });
   }
+  if (user.role === "client") {
+    return NextResponse.json(
+      { error: "Customer SEO access is now in the Client Portal. Sign in at /portal/login." },
+      { status: 403 }
+    );
+  }
   const token = await signVynRankSession({
     sub: user.id,
     email: user.email,

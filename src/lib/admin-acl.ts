@@ -9,6 +9,7 @@ export type AdminSection =
   | "invoices"
   | "client_invoices"
   | "customer_portal"
+  | "seo_approvals"
   | "virtual_assistants";
 
 const OWNER_SECTIONS: AdminSection[] = [
@@ -19,12 +20,13 @@ const OWNER_SECTIONS: AdminSection[] = [
   "offer_letters",
   "client_invoices",
   "customer_portal",
+  "seo_approvals",
   "invoices",
   "virtual_assistants",
 ];
 
 /** VA: Team Progress is view + PDF export only (no assign / staff / purge / board writes). */
-const VA_SECTIONS: AdminSection[] = ["quotes", "projects", "client_invoices", "customer_portal", "workflow"];
+const VA_SECTIONS: AdminSection[] = ["quotes", "projects", "client_invoices", "customer_portal", "seo_approvals", "workflow"];
 
 export function sectionsForRole(role: AdminRole): AdminSection[] {
   return role === "owner" ? [...OWNER_SECTIONS] : [...VA_SECTIONS];
@@ -83,6 +85,11 @@ export function canAccessAdminApi(
   // Customer portal — VA can operate records; owner-only actions are enforced in route handlers
   if (path === "/api/admin/portal" || path.startsWith("/api/admin/portal/")) {
     return true;
+  }
+
+  // SEO approvals — VA can view the queue; owner-only actions are enforced in route handlers
+  if (path === "/api/admin/seo" || path.startsWith("/api/admin/seo/")) {
+    return m === "GET" || m === "POST";
   }
 
   // Staff list — read only (no create / password / deactivate)

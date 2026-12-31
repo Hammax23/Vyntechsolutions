@@ -108,6 +108,39 @@ export async function verifyPortalSession(
   }
 }
 
+export function portalPendingCookieName(): string {
+  return "portal_2fa";
+}
+
+export async function signPortalPending(userId: string): Promise<string> {
+  const payload = { sub: userId, kind: "2fa", exp: Math.floor(Date.now() / 1000) + 10 * 60 };
+  const body = toBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
+  const key = await hmacKey();
+  const sig = await crypto.subtle.sign("HMAC", key, toBufferSource(new TextEncoder().encode(body)));
+  return `${body}.${toBase64Url(new Uint8Array(sig))}`;
+}
+
+export async function verifyPortalPending(token: string | undefined | null): Promise<string | null> {
+  if (!token || !token.includes(".")) return null;
+  const [body, sig] = token.split(".");
+  if (!body || !sig) return null;
+  try {
+    const key = await hmacKey();
+    const ok = await crypto.subtle.verify(
+      "HMAC",
+      key,
+      toBufferSource(fromBase64Url(sig)),
+      toBufferSource(new TextEncoder().encode(body))
+    );
+    if (!ok) return null;
+    const json = JSON.parse(new TextDecoder().decode(fromBase64Url(body))) as { sub?: string; kind?: string; exp?: number };
+    if (json.kind !== "2fa" || !json.sub || !json.exp || json.exp < Math.floor(Date.now() / 1000)) return null;
+    return json.sub;
+  } catch {
+    return null;
+  }
+}
+
 export function portalCookieName(): string {
   return COOKIE_NAME;
 }

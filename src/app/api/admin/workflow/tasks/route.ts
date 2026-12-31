@@ -143,10 +143,9 @@ export async function POST(request: NextRequest) {
             { status: 400 }
           );
         }
-      } else if (project.source === "team_progress") {
-        // Project Manager assign path must not attach Team Progress boards.
+      } else if (project.source === "team_progress" || project.source === "seo") {
         return NextResponse.json(
-          { error: "Team Progress boards can only be used from Team Progress" },
+          { error: "Team Progress and SEO boards cannot be used from Project Manager" },
           { status: 400 }
         );
       }

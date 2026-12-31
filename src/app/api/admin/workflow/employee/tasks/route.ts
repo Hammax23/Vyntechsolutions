@@ -25,7 +25,7 @@ export async function GET(request: NextRequest) {
 
     const staff = await prisma.staffUser.findFirst({
       where: { id: staffId, ...notSystemStaffWhere() },
-      select: { id: true },
+      select: { id: true, role: true },
     });
     if (!staff) {
       return NextResponse.json({ error: "Employee not found" }, { status: 404 });
@@ -38,8 +38,22 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Invalid date" }, { status: 400 });
     }
 
+    const leadBoards =
+      staff.role === "team_lead"
+        ? (
+            await prisma.seoEngagement.findMany({
+              where: { teamLeadId: staffId },
+              select: { workflowProjectId: true },
+            })
+          ).map((item) => item.workflowProjectId)
+        : [];
+
     const visibility = {
-      OR: [{ assignedToId: staffId }, { createdById: staffId }],
+      OR: [
+        { assignedToId: staffId },
+        { createdById: staffId },
+        ...(leadBoards.length ? [{ projectId: { in: leadBoards } }] : []),
+      ],
     };
 
     const where = inbox

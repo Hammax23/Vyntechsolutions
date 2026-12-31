@@ -28,13 +28,6 @@ const PROTOTYPE_ROLES = [
     email: "seo2@vynrank.local",
     password: DEMO_PASSWORD,
   },
-  {
-    key: "client",
-    label: "Client",
-    detail: "Taylor · portal",
-    email: "client@vynrank.local",
-    password: DEMO_PASSWORD,
-  },
 ] as const;
 
 function LoginForm() {
@@ -148,6 +141,9 @@ function LoginForm() {
           </form>
 
           {error ? <div className="vr-login-error">{error}</div> : null}
+          <p className="vr-login-hint">
+            Customer SEO reports now live in the Client Portal. Sign in at <a href="/portal/login">/portal/login</a>.
+          </p>
 
           <div className="vr-login-proto">
             <div className="vr-login-proto-label">Prototype: open as</div>

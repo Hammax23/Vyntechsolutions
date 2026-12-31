@@ -6,6 +6,7 @@ import { heatmapTone, isWeekendKey, todayKey, formatDuration, formatFileSize, co
 import { useWorkflowTheme, workflowUi } from "@/components/workflow/workflow-theme";
 import { useLivePoll } from "@/hooks/useLivePoll";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_TASK } from "@/lib/workflow-attachments-limits";
+import SeoLeadPanel from "@/components/workflow/SeoLeadPanel";
 
 type Staff = { id: string; name: string; email: string; role: string; color: string };
 type WProject = {
@@ -15,6 +16,7 @@ type WProject = {
   status: string;
   progress: number;
   phaseLabel: string;
+  source?: string;
 };
 type WAttachment = {
   id: string;
@@ -563,6 +565,7 @@ export default function WorkflowApp({
   const calSeq = useRef(0);
   const knownInboxIds = useRef<Set<string> | null>(null);
   const tabRef = useRef(tab);
+  const projectIdRef = useRef("");
   const [inboxPulse, setInboxPulse] = useState(false);
   const seenStorageKey = `vyntech-workflow-inbox-seen:${user.id}`;
   const [seenInboxIds, setSeenInboxIds] = useState<Set<string>>(() => {
@@ -580,6 +583,7 @@ export default function WorkflowApp({
   dateRef.current = date;
   cursorRef.current = cursor;
   tabRef.current = tab;
+  projectIdRef.current = form.projectId;
 
   useEffect(() => {
     return () => {
@@ -679,8 +683,13 @@ export default function WorkflowApp({
     [forceLogout, preview]
   );
 
-  const loadStaff = useCallback(async () => {
-    const res = await fetch(preview ? "/api/admin/staff" : "/api/workflow/staff", { cache: "no-store" });
+  const loadStaff = useCallback(async (projectId?: string) => {
+    const staffUrl = preview
+      ? "/api/admin/staff"
+      : projectId
+        ? `/api/workflow/staff?projectId=${encodeURIComponent(projectId)}`
+        : "/api/workflow/staff";
+    const res = await fetch(staffUrl, { cache: "no-store" });
     if (!(await handleAuth(res))) return false;
     if (!res.ok) return false;
     const data = await res.json();
@@ -785,7 +794,7 @@ export default function WorkflowApp({
       loadBoard(d),
       loadInbox(),
       loadCalendar(c.year, c.month),
-      loadStaff(),
+      loadStaff(projectIdRef.current || undefined),
       loadProjects(),
     ]);
     return results.every(Boolean);
@@ -864,7 +873,9 @@ export default function WorkflowApp({
       titleRef.current?.focus();
       return;
     }
-    if (!form.workLink.trim()) {
+    const selectedProject = projects.find((item) => item.id === form.projectId);
+    const seoBoard = selectedProject?.source === "seo";
+    if (!form.workLink.trim() && !seoBoard) {
       setMessage("Work link is required");
       return;
     }
@@ -906,7 +917,7 @@ export default function WorkflowApp({
       if (!res.ok) throw new Error(data.error || "Could not create task");
       const task = data.task as WTask | undefined;
       if (task) {
-        if (task.workDate === date && (task.assignedToId === user.id || task.createdById === user.id)) {
+        if (task.workDate === date && (task.assignedToId === user.id || task.createdById === user.id || user.role === "team_lead")) {
           setTasks((prev) => [task, ...prev.filter((x) => x.id !== task.id)]);
         }
         if (inboxKeep(task, user.id)) {
@@ -1053,6 +1064,14 @@ export default function WorkflowApp({
     if (projectFilter === "all") return list;
     return list.filter((t) => t.projectId === projectFilter);
   }, [tasks, user.id, projectFilter]);
+  const teamSeo = useMemo(() => {
+    if (user.role !== "team_lead") return [];
+    const list = tasks.filter(
+      (t) => t.project?.source === "seo" && t.assignedToId !== user.id && t.createdById !== user.id
+    );
+    if (projectFilter === "all") return list;
+    return list.filter((t) => t.projectId === projectFilter);
+  }, [tasks, user.id, user.role, projectFilter]);
   const byColumn = useMemo(() => {
     const map: Record<WTask["status"], WTask[]> = {
       todo: [],
@@ -1145,6 +1164,12 @@ export default function WorkflowApp({
           </div>
         </div>
       </header>
+
+      {!preview && user.role === "team_lead" ? (
+        <div className="shrink-0 px-3 sm:px-4 lg:px-5 pt-3">
+          <SeoLeadPanel />
+        </div>
+      ) : null}
 
       <div
         className={`flex-1 min-h-0 grid grid-cols-1 gap-3 sm:gap-4 p-3 sm:p-4 lg:p-5 xl:overflow-hidden overflow-y-auto ${
@@ -1472,6 +1497,31 @@ export default function WorkflowApp({
                   </div>
                 </div>
               )}
+
+              {teamSeo.length > 0 && (
+                <div className="shrink-0 max-h-40 sm:max-h-48 overflow-y-auto overscroll-contain border-t border-transparent pt-1">
+                  <h3 className={`text-xs uppercase tracking-wide ${ui.muted} mb-2`}>Team SEO tasks ({teamSeo.length})</h3>
+                  <div className="space-y-2">
+                    {teamSeo.map((t) => (
+                      <TaskCard
+                        key={t.id}
+                        t={t}
+                        user={user}
+                        staff={staff}
+                        projects={projects}
+                        ui={ui}
+                        isDark={isDark}
+                        readOnly={preview}
+                        attachmentsReadOnly={false}
+                        attachmentBase={attachmentBase}
+                        onPatch={patch}
+                        onRemove={remove}
+                        onAttachmentsChange={syncAttachments}
+                      />
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </section>
@@ -1484,11 +1534,15 @@ export default function WorkflowApp({
             <select
               className={ui.input}
               value={form.projectId}
-              onChange={(e) => setForm({ ...form, projectId: e.target.value })}
+              onChange={(e) => {
+                const projectId = e.target.value;
+                setForm({ ...form, projectId });
+                void loadStaff(projectId);
+              }}
               disabled={projects.length === 0}
             >
               <option value="" className={ui.option}>
-                {projects.length === 0 ? "No Team Progress projects" : "Select project"}
+                {projects.length === 0 ? "No Team Progress or SEO projects" : "Select project"}
               </option>
               {projects.map((p) => (
                 <option key={p.id} value={p.id} className={ui.option}>
@@ -1528,8 +1582,8 @@ export default function WorkflowApp({
               type="url"
               inputMode="url"
               autoComplete="url"
-              required
-              placeholder="https://vyntechsolutions.ca/about"
+              required={projects.find((item) => item.id === form.projectId)?.source !== "seo"}
+              placeholder={projects.find((item) => item.id === form.projectId)?.source === "seo" ? "Optional for SEO work" : "https://vyntechsolutions.ca/about"}
               value={form.workLink}
               onChange={(e) => setForm({ ...form, workLink: e.target.value })}
             />
@@ -1652,7 +1706,7 @@ export default function WorkflowApp({
           </div>
           <button
             type="button"
-            disabled={saving || !form.projectId || !form.workLink.trim() || projects.length === 0}
+            disabled={saving || !form.projectId || projects.length === 0 || (projects.find((item) => item.id === form.projectId)?.source !== "seo" && !form.workLink.trim())}
             onClick={() => void createTask()}
             className={`w-full py-2.5 rounded-lg text-sm ${ui.btnPrimary}`}
           >

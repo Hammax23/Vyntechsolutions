@@ -16,26 +16,60 @@ export async function loadSelectedProperty(orgId: string, propertyId?: string | 
   return { properties, selected };
 }
 
+const CUSTOMER_INVOICE_STATUSES = ["sent", "paid", "overdue"];
+
 export async function loadPortalInvoices(orgId: string) {
   const org = await prisma.customerOrg.findUnique({
     where: { id: orgId },
-    include: { properties: { select: { projectId: true } } },
+    include: {
+      properties: { select: { projectId: true } },
+      users: { select: { email: true } },
+      seoEngagements: { select: { workflowProjectId: true } },
+    },
   });
   if (!org) return [];
-  const projectIds = org.properties.map((item) => item.projectId).filter((id): id is string => Boolean(id));
-  const billingEmail = org.billingEmail.trim();
+  const projectIds = Array.from(
+    new Set(
+      [
+        ...org.properties.map((item) => item.projectId),
+        ...org.seoEngagements.map((item) => item.workflowProjectId),
+      ].filter((id): id is string => Boolean(id))
+    )
+  );
+  const emails = Array.from(
+    new Set(
+      [org.billingEmail, ...org.users.map((user) => user.email)]
+        .map((email) => email.trim())
+        .filter(Boolean)
+    )
+  );
+  const emailMatch = emails.flatMap((email) => [
+    { clientEmail: { equals: email, mode: "insensitive" as const } },
+    { sentTo: { equals: email, mode: "insensitive" as const } },
+  ]);
   const invoiceMatch = [
     ...(projectIds.length ? [{ projectId: { in: projectIds } }] : []),
-    ...(billingEmail ? [{ clientEmail: billingEmail, projectId: null }] : []),
+    ...(emailMatch.length
+      ? [
+          {
+            AND: [
+              { OR: emailMatch },
+              {
+                OR: [{ projectId: null }, ...(projectIds.length ? [{ projectId: { in: projectIds } }] : [])],
+              },
+            ],
+          },
+        ]
+      : []),
   ];
   if (invoiceMatch.length === 0) return [];
   return prisma.billingInvoice.findMany({
     where: {
       deletedAt: null,
+      status: { in: CUSTOMER_INVOICE_STATUSES },
       OR: invoiceMatch,
     },
     orderBy: { issueDate: "desc" },
-    take: 50,
   });
 }
 
@@ -46,14 +80,5 @@ export async function loadPortalHome(session: PortalSessionPayload, propertyId?:
   const openSupport = await prisma.customerSupportRequest.count({
     where: { orgId: session.orgId, status: { not: "closed" } },
   });
-  const openTransfer = selected
-    ? await prisma.customerTransferRequest.findFirst({
-        where: {
-          propertyId: selected.id,
-          status: { notIn: ["closed", "cancelled"] },
-        },
-        orderBy: { createdAt: "desc" },
-      })
-    : null;
-  return { org, properties, selected, payment, openSupport, openTransfer };
+  return { org, properties, selected, payment, openSupport };
 }

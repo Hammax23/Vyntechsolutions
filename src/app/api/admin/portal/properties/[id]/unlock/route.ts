@@ -26,6 +26,12 @@ export async function POST(
     include: { org: { include: { users: true } }, assets: true },
   });
   if (!property) return NextResponse.json({ error: "Project not found." }, { status: 404 });
+  if (property.serviceType === "seo-digital-marketing") {
+    return NextResponse.json(
+      { error: "SEO is a managed retainer. Website ownership unlock does not apply to this service." },
+      { status: 409 }
+    );
+  }
   if (property.ownershipStatus === "owned") {
     return NextResponse.json({ error: "Ownership is already unlocked." }, { status: 409 });
   }

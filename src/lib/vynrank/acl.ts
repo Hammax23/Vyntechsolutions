@@ -93,7 +93,7 @@ export function canAccessVynRankPath(role: VynRankRole, pathname: string): boole
 }
 
 export function defaultPathForRole(role: VynRankRole): string {
-  if (role === "client") return "/vynrank/projects";
+  if (role === "client") return "/portal/login";
   if (role === "ceo") return "/vynrank/owner-summary";
   return "/vynrank";
 }

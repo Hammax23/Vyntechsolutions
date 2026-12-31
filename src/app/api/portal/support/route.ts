@@ -14,6 +14,42 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "Your role cannot open support requests." }, { status: 403 });
   }
   const body = await request.json().catch(() => ({}));
+  const action = String(body.action || "create");
+
+  if (action === "reply" || action === "close") {
+    const id = String(body.id || "");
+    const existing = await prisma.customerSupportRequest.findFirst({
+      where: { id, orgId: auth.session.orgId },
+    });
+    if (!existing) return NextResponse.json({ error: "Request not found." }, { status: 404 });
+    if (action === "close") {
+      const updated = await prisma.customerSupportRequest.update({
+        where: { id: existing.id },
+        data: { status: "closed" },
+      });
+      return NextResponse.json({ request: updated });
+    }
+    const message = String(body.message || "").trim();
+    if (message.length < 2) return NextResponse.json({ error: "Write a reply." }, { status: 400 });
+    if (existing.status === "closed") {
+      return NextResponse.json({ error: "This request is closed." }, { status: 400 });
+    }
+    await prisma.customerSupportMessage.create({
+      data: {
+        requestId: existing.id,
+        authorType: "customer",
+        authorId: auth.session.sub,
+        authorName: auth.session.name,
+        body: message,
+      },
+    });
+    const updated = await prisma.customerSupportRequest.update({
+      where: { id: existing.id },
+      data: { status: existing.status === "open" ? "in_progress" : existing.status },
+    });
+    return NextResponse.json({ request: updated });
+  }
+
   const subject = String(body.subject || "").trim();
   const message = String(body.message || "").trim();
   const propertyId = String(body.propertyId || "").trim() || null;
@@ -33,6 +69,14 @@ export async function POST(request: NextRequest) {
       userId: auth.session.sub,
       subject,
       message,
+      messages: {
+        create: {
+          authorType: "customer",
+          authorId: auth.session.sub,
+          authorName: auth.session.name,
+          body: message,
+        },
+      },
     },
   });
   await writePortalAudit({

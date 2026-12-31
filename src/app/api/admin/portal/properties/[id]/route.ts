@@ -4,7 +4,10 @@ import { requireAdminApi } from "@/lib/admin/require-admin";
 import { writePortalAudit } from "@/lib/portal/audit";
 import { encryptSecret } from "@/lib/portal/crypto";
 import { checkPropertyPayment, inventoryGaps, ownerLoginIssued } from "@/lib/portal/ownership";
-import { isPlatformForService, isPortalService } from "@/lib/portal/format";
+import { isPlatformForService, isPortalService, isSeoService } from "@/lib/portal/format";
+import { CREATE_MANAGER_PROJECT, assignManagerProject, resolveManagerProjectId } from "@/lib/portal/project-link";
+import { ensureSeoEngagementForProperty } from "@/lib/seo/engagement";
+import { notifyPortalUsers } from "@/lib/portal/notify";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -37,7 +40,6 @@ const TEXT_FIELDS = [
   "backupLocation",
   "licenses",
   "handoverNotes",
-  "projectId",
 ] as const;
 
 const BOOL_FIELDS = [
@@ -78,6 +80,7 @@ export async function GET(
     include: {
       assets: { orderBy: { createdAt: "desc" } },
       org: { include: { users: true } },
+      seoEngagement: { select: { id: true, retainerStatus: true, targetMarket: true } },
     },
   });
   if (!property) return NextResponse.json({ error: "Project not found." }, { status: 404 });
@@ -130,6 +133,25 @@ export async function PATCH(
     }
     data.serviceType = serviceType;
   }
+  const nextServiceType = String(data.serviceType || property.serviceType || "web-development");
+  if ("projectId" in body || isSeoService(nextServiceType)) {
+    if (isSeoService(nextServiceType)) {
+      data.projectId = null;
+    } else {
+      const requested = String(body.projectId || "").trim();
+      if (!requested) {
+        data.projectId = null;
+      } else if (requested === CREATE_MANAGER_PROJECT) {
+        data.projectId = property.projectId;
+      } else {
+        const linkedProject = await resolveManagerProjectId(requested, property.id, property.orgId);
+        if ("error" in linkedProject) {
+          return NextResponse.json({ error: linkedProject.error }, { status: 400 });
+        }
+        data.projectId = linkedProject.projectId;
+      }
+    }
+  }
   if ("platformType" in body) {
     const platformType = String(body.platformType || "").trim();
     const serviceType = String(data.serviceType || property.serviceType || "web-development");
@@ -163,11 +185,50 @@ export async function PATCH(
     data.domainAuthCipher = encryptSecret(body.domainAuthCode.trim());
   }
 
-  const updated = await prisma.customerProperty.update({
+  const wasSuspended = property.serviceSuspended;
+  let updated = await prisma.customerProperty.update({
     where: { id: property.id },
     data,
     include: { org: { include: { users: true } }, assets: true },
   });
+  if (!wasSuspended && updated.serviceSuspended) {
+    await notifyPortalUsers({
+      orgId: updated.orgId,
+      pref: "siteDown",
+      subject: `${updated.name} is marked suspended`,
+      detail: `${updated.name} was recorded as suspended. Open the client portal or contact VynTech if you need it restored.`,
+      href: "/portal",
+    });
+  }
+  if (!isSeoService(updated.serviceType) && String(body.projectId || "").trim() === CREATE_MANAGER_PROJECT) {
+    const assigned = await assignManagerProject({
+      propertyId: updated.id,
+      orgId: updated.orgId,
+      serviceType: updated.serviceType,
+      rawProjectId: CREATE_MANAGER_PROJECT,
+    });
+    if ("error" in assigned) {
+      return NextResponse.json({ error: assigned.error }, { status: 400 });
+    }
+    updated = await prisma.customerProperty.findUniqueOrThrow({
+      where: { id: updated.id },
+      include: { org: { include: { users: true } }, assets: true },
+    });
+  } else if (updated.projectId) {
+    await assignManagerProject({
+      propertyId: updated.id,
+      orgId: updated.orgId,
+      serviceType: updated.serviceType,
+      rawProjectId: updated.projectId,
+    });
+  }
+  if (isSeoService(updated.serviceType)) {
+    try {
+      await ensureSeoEngagementForProperty(updated.id, auth.session.sub);
+    } catch (error) {
+      console.error("SEO engagement auto-create failed", error);
+    }
+  }
   const payment = await checkPropertyPayment(updated);
   const gaps = inventoryGaps(
     updated,

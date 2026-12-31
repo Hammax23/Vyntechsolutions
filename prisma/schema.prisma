@@ -41,7 +41,7 @@ model Project {
   services     String[]
   /// SDLC phase: discovery | requirements | design | development | testing | deployment | support | seo | digital_marketing | completed | on_hold
   status       String   @default("discovery")
-  /// project_manager (full PM) | team_progress (lightweight board for Team Progress only)
+  /// project_manager (full PM) | team_progress (lightweight board for Team Progress only) | seo (Client Portal SEO delivery board)
   source       String   @default("project_manager")
   priority     String   @default("medium")
   progress     Int      @default(0)
@@ -66,6 +66,7 @@ model Project {
   clientUpdates   ProjectClientUpdate[]
   billingInvoices BillingInvoice[]
   customerProperties CustomerProperty[]
+  seoEngagement   SeoEngagement?
 }
 
 /// Email status updates sent to the client from Project Manager
@@ -397,7 +398,7 @@ model StaffUser {
   name         String
   email        String   @unique
   passwordHash String
-  role         String   @default("employee") // employee | system
+  role         String   @default("employee") // employee | team_lead | system
   isActive     Boolean  @default(true)
   color        String   @default("#00B4FF")
   createdAt    DateTime @default(now())
@@ -407,6 +408,9 @@ model StaffUser {
   assignedTasks WorkflowTask[] @relation("TaskAssignee")
   attachments   WorkflowAttachment[]
   projectTeams  ProjectTeamMember[]
+  seoLeadEngagements SeoEngagement[] @relation("SeoTeamLead")
+  seoMemberships     SeoTeamMember[]
+  seoNotices         SeoNotice[]
 }
 
 model WorkflowTask {
@@ -569,7 +573,9 @@ model CustomerOrg {
   name         String
   billingEmail String
   billingPhone String?
+  billingAddress String?
   status       String   @default("invited") // invited | active | suspended | transferred | archived
+  requireTwoStep Boolean @default(false)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
@@ -578,6 +584,7 @@ model CustomerOrg {
   support    CustomerSupportRequest[]
   transfers  CustomerTransferRequest[]
   audit      CustomerAuditEvent[]
+  seoEngagements SeoEngagement[]
 
   @@index([billingEmail])
   @@index([status])
@@ -598,6 +605,15 @@ model CustomerUser {
   resetExpiresAt  DateTime?
   mfaCodeHash     String?
   mfaExpiresAt    DateTime?
+  magicTokenHash  String?
+  magicExpiresAt  DateTime?
+  totpSecretCipher String?
+  totpEnabled     Boolean   @default(false)
+  twoStepEmail    Boolean   @default(false)
+  totpBackupHashes String[] @default([])
+  emailPrefs      Json      @default("{}")
+  appearance      String    @default("light")
+  passwordChangedAt DateTime?
   failedLogins    Int       @default(0)
   lockedUntil     DateTime?
   lastLoginAt     DateTime?
@@ -605,6 +621,7 @@ model CustomerUser {
   updatedAt       DateTime  @updatedAt
 
   supportRequests CustomerSupportRequest[]
+  supportMessages CustomerSupportMessage[]
   transferRequests CustomerTransferRequest[]
 
   @@index([orgId, status])
@@ -685,6 +702,7 @@ model CustomerProperty {
   assets    CustomerHandoverAsset[]
   support   CustomerSupportRequest[]
   transfers CustomerTransferRequest[]
+  seoEngagement SeoEngagement?
 
   @@index([orgId, status])
   @@index([projectId])
@@ -719,10 +737,27 @@ model CustomerSupportRequest {
   subject    String
   message    String
   status     String   @default("open") // open | in_progress | closed
+  priority   String   @default("normal")
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 
+  messages   CustomerSupportMessage[]
+
   @@index([orgId, status])
+}
+
+model CustomerSupportMessage {
+  id         String   @id @default(cuid())
+  requestId  String
+  request    CustomerSupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  authorType String // customer | staff
+  authorId   String?
+  author     CustomerUser? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+  authorName String
+  body       String
+  createdAt  DateTime @default(now())
+
+  @@index([requestId, createdAt])
 }
 
 model CustomerTransferRequest {
@@ -762,4 +797,197 @@ model CustomerAuditEvent {
 
   @@index([orgId, createdAt])
   @@index([action, createdAt])
+}
+
+// ─── Client Portal SEO delivery ─────────────────────────────────────────────
+
+model SeoEngagement {
+  id                String   @id @default(cuid())
+  propertyId        String   @unique
+  property          CustomerProperty @relation(fields: [propertyId], references: [id], onDelete: Cascade)
+  orgId             String
+  org               CustomerOrg @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  teamLeadId        String
+  teamLead          StaffUser @relation("SeoTeamLead", fields: [teamLeadId], references: [id], onDelete: Restrict)
+  workflowProjectId String   @unique
+  workflowProject   Project  @relation(fields: [workflowProjectId], references: [id], onDelete: Restrict)
+  retainerStatus    String   @default("onboarding") // onboarding | active | paused | ended
+  packageName       String?
+  startMonth        String
+  targetSiteUrl     String?
+  targetMarket      String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  members       SeoTeamMember[]
+  reports       SeoReport[]
+  progressNotes SeoProgressNote[]
+  keywords      SeoKeyword[]
+  reviews       SeoReviewRequest[]
+  deliverables  SeoDeliverable[]
+  events        SeoReportEvent[]
+  notices       SeoNotice[]
+
+  @@index([orgId, retainerStatus])
+  @@index([teamLeadId])
+}
+
+model SeoTeamMember {
+  id           String   @id @default(cuid())
+  engagementId String
+  engagement   SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  staffUserId  String
+  staffUser    StaffUser @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+
+  @@unique([engagementId, staffUserId])
+  @@index([staffUserId])
+}
+
+model SeoReport {
+  id             String    @id @default(cuid())
+  engagementId   String
+  engagement     SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  month          String
+  version        Int       @default(1)
+  summary        String
+  workCompleted  String
+  nextMonthPlan  String?
+  kpiSnapshot    Json?
+  pdfFileName    String?
+  pdfStoragePath String?
+  pdfMimeType    String?
+  pdfByteSize    Int?
+  status         String    @default("draft") // draft | submitted | returned | published | unpublished
+  returnReason   String?
+  submittedAt    DateTime?
+  publishedAt    DateTime?
+  unpublishedAt  DateTime?
+  createdById    String
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@unique([engagementId, month, version])
+  @@index([engagementId, status])
+  @@index([status, submittedAt])
+}
+
+model SeoProgressNote {
+  id            String    @id @default(cuid())
+  engagementId  String
+  engagement    SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  month         String
+  body          String
+  status        String    @default("draft") // draft | submitted | returned | published | unpublished
+  returnReason  String?
+  submittedAt   DateTime?
+  publishedAt   DateTime?
+  unpublishedAt DateTime?
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([engagementId, month, status])
+  @@index([status, submittedAt])
+}
+
+model SeoKeyword {
+  id           String   @id @default(cuid())
+  engagementId String
+  engagement   SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  month        String
+  keyword      String
+  targetUrl    String?
+  market       String?
+  position     Int?
+  asOfDate     DateTime
+  source       String   @default("manual")
+  status       String   @default("draft") // draft | published
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([engagementId, month, status])
+}
+
+model SeoReviewRequest {
+  id               String    @id @default(cuid())
+  engagementId     String
+  engagement       SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  month            String?
+  pageUrl          String
+  proposedChange   String
+  fileName         String?
+  storagePath      String?
+  mimeType         String?
+  byteSize         Int?
+  status           String    @default("draft") // draft | submitted | returned | published | decided
+  returnReason     String?
+  decision         String? // approved | changes_requested
+  customerComment  String?
+  decidedById      String?
+  decidedAt        DateTime?
+  submittedAt      DateTime?
+  publishedAt      DateTime?
+  createdById      String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  @@index([engagementId, status])
+  @@index([status, submittedAt])
+}
+
+model SeoDeliverable {
+  id            String    @id @default(cuid())
+  engagementId  String
+  engagement    SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  month         String?
+  title         String
+  kind          String    @default("other") // content | audit | other
+  fileName      String
+  storagePath   String
+  mimeType      String
+  byteSize      Int
+  status        String    @default("draft") // draft | submitted | returned | published | unpublished
+  returnReason  String?
+  submittedAt   DateTime?
+  publishedAt   DateTime?
+  unpublishedAt DateTime?
+  createdById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([engagementId, status])
+  @@index([status, submittedAt])
+}
+
+model SeoReportEvent {
+  id           String   @id @default(cuid())
+  engagementId String
+  engagement   SeoEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  itemType     String
+  itemId       String?
+  action       String
+  actorType    String
+  actorId      String?
+  meta         Json?
+  createdAt    DateTime @default(now())
+
+  @@index([engagementId, createdAt])
+  @@index([itemType, itemId])
+}
+
+model SeoNotice {
+  id           String    @id @default(cuid())
+  engagementId String?
+  engagement   SeoEngagement? @relation(fields: [engagementId], references: [id], onDelete: Cascade)
+  audience     String // staff | admin
+  staffUserId  String?
+  staffUser    StaffUser? @relation(fields: [staffUserId], references: [id], onDelete: Cascade)
+  title        String
+  body         String
+  readAt       DateTime?
+  createdAt    DateTime  @default(now())
+
+  @@index([audience, createdAt])
+  @@index([staffUserId, readAt])
 }

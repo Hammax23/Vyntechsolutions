@@ -18,13 +18,52 @@ export function formatCad(amount: number): string {
   }).format(amount);
 }
 
+export function formatPortalDateTime(value: Date | string | null | undefined): string {
+  if (!value) return "Not recorded";
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return "Not recorded";
+  return new Intl.DateTimeFormat("en-CA", {
+    day: "numeric",
+    month: "short",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: "America/Toronto",
+  }).format(date);
+}
+
+export function formatPortalHeadlineDate(value = new Date()): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "America/Toronto",
+  }).format(value);
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.ceil(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function portalInitials(name: string): string {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "VT";
+  return parts.slice(0, 2).map((part) => part[0]?.toUpperCase() || "").join("");
+}
+
+export function daysUntil(value: Date | string | null | undefined, now = new Date()): number | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
+  return Math.ceil((date.getTime() - now.getTime()) / (24 * 60 * 60 * 1000));
+}
+
 export function ownershipLabel(status: string, propertyStatus: string): string {
-  if (propertyStatus === "transfer_in_progress") return "Transfer in progress";
-  if (propertyStatus === "transferred") return "Transferred";
   if (propertyStatus === "suspended_service") return "Service suspended";
-  if (status === "owned") return "Owned";
-  if (propertyStatus === "paid_pending_handover") return "Paid, handover pending";
-  return "Payment pending";
+  if (status === "owned" || propertyStatus === "owned_managed" || propertyStatus === "paid_pending_handover") return "In delivery";
+  return "In delivery";
 }
 
 export function roleLabel(role: string): string {
@@ -223,7 +262,7 @@ export function isHostedStorePlatform(platform: string): boolean {
 }
 
 export function serviceUsesDomain(serviceType: string): boolean {
-  return ["web-development", "ecommerce-solutions", "custom-software-development", "seo-digital-marketing", "maintenance-support"].includes(serviceType);
+  return ["web-development", "ecommerce-solutions", "custom-software-development", "maintenance-support"].includes(serviceType);
 }
 
 export function serviceUsesEmail(serviceType: string): boolean {
@@ -235,8 +274,48 @@ export function serviceUsesHosting(serviceType: string): boolean {
 }
 
 export function serviceUsesBackup(serviceType: string): boolean {
-  return serviceType !== "ui-ux-design";
+  return serviceType !== "ui-ux-design" && serviceType !== "seo-digital-marketing";
 }
+
+export function isSeoService(serviceType: string | null | undefined): boolean {
+  return serviceType === "seo-digital-marketing";
+}
+
+export function hostingAccessNote(input: {
+  serviceType: string;
+  platformType: string;
+  managedHosting: boolean;
+}): string | null {
+  if (!input.managedHosting || !serviceUsesHosting(input.serviceType)) return null;
+  if (isHostedStorePlatform(input.platformType)) {
+    return "Store files and theme access stay in the Shopify admin VynTech manages with you.";
+  }
+  return "Website source, database, and backups are available in the hosting control panel VynTech provided.";
+}
+
+export function resolvePortalProperty<T extends { id: string; serviceType: string; domainName?: string | null; emailIncluded?: boolean }>(
+  properties: T[],
+  selected: T | null,
+  mode: "delivery" | "seo" | "domain" | "email"
+): T | null {
+  if (properties.length === 0) return null;
+  if (mode === "seo") {
+    if (selected && isSeoService(selected.serviceType)) return selected;
+    return properties.find((item) => isSeoService(item.serviceType)) || selected;
+  }
+  if (mode === "delivery") {
+    if (selected && !isSeoService(selected.serviceType)) return selected;
+    return properties.find((item) => !isSeoService(item.serviceType)) || selected;
+  }
+  if (mode === "domain") {
+    if (selected && (serviceUsesDomain(selected.serviceType) || selected.domainName)) return selected;
+    return properties.find((item) => serviceUsesDomain(item.serviceType) || item.domainName) || selected;
+  }
+  if (selected && (serviceUsesEmail(selected.serviceType) || selected.emailIncluded)) return selected;
+  return properties.find((item) => serviceUsesEmail(item.serviceType) || item.emailIncluded) || selected;
+}
+
+export const CREATE_MANAGER_PROJECT = "__create__";
 
 export function platformLabel(platform: string): string {
   return PORTAL_PLATFORMS.find((item) => item.value === platform)?.label || "Other platform";

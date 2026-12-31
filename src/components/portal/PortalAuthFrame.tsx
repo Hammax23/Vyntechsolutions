@@ -1,6 +1,4 @@
-import VynTechLogo from "@/components/VynTechLogo";
-import { COMPANY_EMAIL, COMPANY_PHONE_DISPLAY } from "@/lib/company";
-import { PORTAL_ADDRESS } from "@/lib/portal/format";
+import Image from "next/image";
 
 export default function PortalAuthFrame({
   title,
@@ -12,21 +10,28 @@ export default function PortalAuthFrame({
   children: React.ReactNode;
 }) {
   return (
-    <main className="flex min-h-screen flex-col bg-[#f6f8fc] text-slate-900">
-      <div className="flex flex-1 items-center justify-center px-4 py-10">
-        <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <VynTechLogo darkText />
-          <h1 className="mt-6 text-2xl font-semibold text-slate-900">{title}</h1>
-          {intro ? <p className="mt-2 text-sm text-slate-600">{intro}</p> : null}
-          <div className="mt-6">{children}</div>
+    <main className="portal-root portal-auth">
+      <section className="portal-auth-brand">
+        <div className="portal-brand" style={{ padding: 0 }}>
+          <Image src="/logo.png" alt="VynTech" width={28} height={28} className="portal-brand-mark" />
+          <span className="portal-brand-word">vyntech</span>
         </div>
-      </div>
-      <footer className="border-t border-slate-200 bg-white px-4 py-4 text-center text-sm text-slate-600">
-        <p>VynTech Solutions · {PORTAL_ADDRESS}</p>
-        <p>
-          {COMPANY_EMAIL} · {COMPANY_PHONE_DISPLAY}
-        </p>
-      </footer>
+        <div>
+          <h1>Your projects, invoices and search results in one place.</h1>
+          <p style={{ marginTop: 16, color: "#a9b4c4", fontSize: 13 }}>Client portal by Vyntech Solutions, Mississauga</p>
+        </div>
+        <div className="portal-auth-orb" />
+        <svg className="portal-auth-v" viewBox="0 0 200 200" aria-hidden="true">
+          <path d="M20 10 L100 190 L180 10 L145 10 L100 130 L55 10 Z" fill="#d9e2f2" />
+        </svg>
+      </section>
+      <section className="portal-auth-form">
+        <div className="portal-auth-card">
+          <h2>{title}</h2>
+          {intro ? <p className="portal-muted" style={{ marginTop: 8 }}>{intro}</p> : null}
+          <div style={{ marginTop: 24 }}>{children}</div>
+        </div>
+      </section>
     </main>
   );
 }

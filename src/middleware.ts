@@ -113,6 +113,9 @@ export async function middleware(request: NextRequest) {
     const session = await verifyVynRankSession(token);
 
     if (isLogin) {
+      if (session?.role === "client") {
+        return NextResponse.redirect(new URL("/portal/login", request.url));
+      }
       if (session) {
         const dest = defaultPathForRole(session.role);
         return NextResponse.redirect(new URL(dest, request.url));
@@ -124,6 +127,10 @@ export async function middleware(request: NextRequest) {
       const login = new URL("/vynrank/login", request.url);
       login.searchParams.set("next", pathname);
       return NextResponse.redirect(login);
+    }
+
+    if (session.role === "client") {
+      return NextResponse.redirect(new URL("/portal/login", request.url));
     }
 
     if (!canAccessVynRankPath(session.role, pathname)) {

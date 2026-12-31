@@ -24,10 +24,22 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Employee not found" }, { status: 404 });
     }
 
+    const seoIds = (
+      await prisma.seoEngagement.findMany({
+        where: {
+          OR: [{ teamLeadId: staffId }, { members: { some: { staffUserId: staffId } } }],
+        },
+        select: { workflowProjectId: true },
+      })
+    ).map((item) => item.workflowProjectId);
+
     const boards = await prisma.project.findMany({
       where: {
-        source: "team_progress",
         status: { notIn: EXCLUDED_STATUSES },
+        OR: [
+          { source: "team_progress" },
+          ...(seoIds.length ? [{ source: "seo", id: { in: seoIds } }] : []),
+        ],
       },
       orderBy: { projectName: "asc" },
       select: {
@@ -46,7 +58,7 @@ export async function GET(request: NextRequest) {
       companyName: p.companyName || "",
       status: p.status,
       progress: typeof p.progress === "number" ? p.progress : 0,
-      phaseLabel: "Team Progress",
+      phaseLabel: p.source === "seo" ? "SEO" : "Team Progress",
       source: p.source,
     }));
 

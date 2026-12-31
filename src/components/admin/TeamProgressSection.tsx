@@ -7,7 +7,7 @@ import WorkflowApp from "@/components/workflow/WorkflowApp";
 import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENTS_PER_TASK } from "@/lib/workflow-attachments-limits";
 import { WORKFLOW_PROJECT_STORAGE_KEY } from "@/components/admin/project-manager/types";
 
-type StaffRow = { id: string; name: string; email: string; color: string; role: string };
+type StaffRow = { id: string; name: string; email: string; color: string; role: string; isActive?: boolean };
 type Score = { total: number; done: number; percent: number | null };
 type TaskAttachment = {
   id: string;
@@ -135,7 +135,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
   const [previewStaff, setPreviewStaff] = useState<StaffRow | null>(null);
   const [dayTasks, setDayTasks] = useState<Task[]>([]);
   const [toast, setToast] = useState<{ text: string; kind: "success" | "error" | "info" } | null>(null);
-  const [form, setForm] = useState({ name: "", email: "", password: "" });
+  const [form, setForm] = useState({ name: "", email: "", password: "", role: "employee" });
   const [saving, setSaving] = useState(false);
   const [assigning, setAssigning] = useState(false);
   const [resetId, setResetId] = useState<string | null>(null);
@@ -657,13 +657,13 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
       const res = await fetch("/api/admin/staff", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...form, role: "employee" }),
+        body: JSON.stringify({ ...form, role: form.role === "team_lead" ? "team_lead" : "employee" }),
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Failed");
-      setForm({ name: "", email: "", password: "" });
+      setForm({ name: "", email: "", password: "", role: "employee" });
       setShowCreatePassword(false);
-      showToast("Employee created, they can sign in at /workflow", "success");
+      showToast(form.role === "team_lead" ? "Team Lead created, they can sign in at /workflow" : "Employee created, they can sign in at /workflow", "success");
       const ok = await refreshLive();
       if (ok) stampRef.current = "";
     } catch (e) {
@@ -704,6 +704,23 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
       showToast("Could not update employee status", "error");
       return;
     }
+    const ok = await refreshLive();
+    if (ok) stampRef.current = "";
+  };
+
+  const setStaffRole = async (id: string, role: "employee" | "team_lead") => {
+    if (isViewOnly) return;
+    const res = await fetch("/api/admin/staff", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id, role }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      showToast(data.error || "Could not update staff role", "error");
+      return;
+    }
+    showToast(role === "team_lead" ? "Staff is now a Team Lead" : "Staff is now an employee", "success");
     const ok = await refreshLive();
     if (ok) stampRef.current = "";
   };
@@ -1809,8 +1826,12 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
       <div className={`grid grid-cols-1 gap-6 ${isViewOnly ? "" : "lg:grid-cols-2"}`}>
         {!isViewOnly ? (
         <div className="bg-white/[0.03] border border-white/10 rounded-xl p-4 space-y-3">
-          <h3 className="text-white font-semibold text-sm">Add employee</h3>
+          <h3 className="text-white font-semibold text-sm">Add staff</h3>
           <input className={input} placeholder="Full name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+          <select className={input} value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+            <option value="employee">Employee</option>
+            <option value="team_lead">Team Lead</option>
+          </select>
           <input className={input} type="email" placeholder="Work email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           <div className="relative">
             <input
@@ -1863,7 +1884,7 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-white text-sm font-medium truncate">{s.name}</p>
-                    <p className="text-white/40 text-xs truncate">{s.email}</p>
+                    <p className="text-white/40 text-xs truncate">{s.email} · {s.role === "team_lead" ? "Team Lead" : "Employee"}</p>
                   </div>
                   <div className="flex flex-wrap justify-end gap-1.5 shrink-0">
                     {s.isActive ? (
@@ -1896,6 +1917,13 @@ export default function TeamProgressSection({ viewOnly = false }: TeamProgressSe
                       className={tpBtnXs}
                     >
                       {s.isActive ? "Deactivate" : "Activate"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void setStaffRole(s.id, s.role === "team_lead" ? "employee" : "team_lead")}
+                      className={tpBtnXs}
+                    >
+                      {s.role === "team_lead" ? "Make employee" : "Make Team Lead"}
                     </button>
                     </>
                     ) : null}

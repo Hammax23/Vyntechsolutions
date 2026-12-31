@@ -107,6 +107,7 @@ export async function GET(request: NextRequest) {
     const projectMap = new Map<string, ProjectBucket>();
     for (const t of todayTasks) {
       // Team Progress isolation: never surface Project Manager boards here.
+      if (t.project?.source === "seo") continue;
       const isTpBoard = t.project?.source === "team_progress";
       const projectId = isTpBoard ? t.projectId : null;
       const projectName = isTpBoard ? t.project!.projectName : "No project";

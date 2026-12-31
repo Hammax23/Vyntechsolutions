@@ -42,7 +42,8 @@ export async function POST(request: NextRequest) {
     const name = String(body.name || "").trim();
     const email = String(body.email || "").trim().toLowerCase();
     const password = String(body.password || "");
-    const role = "employee";
+    const requestedRole = String(body.role || "employee").trim();
+    const role = requestedRole === "team_lead" ? "team_lead" : "employee";
 
     if (!name || !email || password.length < 6) {
       return NextResponse.json(
@@ -91,6 +92,7 @@ export async function PATCH(request: NextRequest) {
       name?: string;
       isActive?: boolean;
       passwordHash?: string;
+      role?: string;
     } = {};
 
     if (typeof body.name === "string" && body.name.trim()) data.name = body.name.trim();
@@ -98,6 +100,7 @@ export async function PATCH(request: NextRequest) {
     if (typeof body.password === "string" && body.password.length >= 6) {
       data.passwordHash = await hashPassword(body.password);
     }
+    if (body.role === "employee" || body.role === "team_lead") data.role = body.role;
 
     const staff = await prisma.staffUser.update({ where: { id }, data });
     return NextResponse.json({ staff: serialize(staff) });

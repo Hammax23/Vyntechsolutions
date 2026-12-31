@@ -29,6 +29,7 @@ import {
   sendMail,
 } from "@/lib/mail";
 import { actorNameFromRequest } from "@/lib/admin/actor";
+import { notifyPortalUsers } from "@/lib/portal/notify";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -492,6 +493,20 @@ export async function POST(request: NextRequest) {
     }
 
     if (kind === "client") {
+      const linked = await prisma.customerProperty.findFirst({
+        where: { projectId },
+        select: { id: true, orgId: true },
+      });
+      if (linked) {
+        await notifyPortalUsers({
+          orgId: linked.orgId,
+          pref: "milestone",
+          skipEmails: [to],
+          subject,
+          detail: note || "A project milestone update is in your client portal.",
+          href: `/portal/projects/${linked.id}?tab=updates`,
+        });
+      }
       await prisma.activityLog.create({
         data: {
           projectId,

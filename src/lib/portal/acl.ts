@@ -12,18 +12,22 @@ export function canOpenSupport(role: CustomerRole): boolean {
   return role === "owner" || role === "technical" || role === "billing";
 }
 
-export function canDownloadOwnedPackage(role: CustomerRole): boolean {
-  return role === "owner";
-}
-
-export function canStartTransfer(role: CustomerRole): boolean {
-  return role === "owner";
-}
-
 export function canManageUsers(role: CustomerRole): boolean {
   return role === "owner";
 }
 
 export function canUploadClientFiles(role: CustomerRole): boolean {
+  return role === "owner" || role === "technical";
+}
+
+export function canViewSeo(role: CustomerRole): boolean {
+  return role === "owner" || role === "billing" || role === "technical" || role === "viewer";
+}
+
+export function canDownloadSeoFile(role: CustomerRole): boolean {
+  return canViewSeo(role);
+}
+
+export function canDecideSeoReview(role: CustomerRole): boolean {
   return role === "owner" || role === "technical";
 }

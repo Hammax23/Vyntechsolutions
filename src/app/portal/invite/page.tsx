@@ -4,9 +4,6 @@ import { FormEvent, Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import PortalAuthFrame from "@/components/portal/PortalAuthFrame";
 
-const fieldClass =
-  "mt-1 w-full rounded-md border border-slate-300 px-3 py-2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0055FF]";
-
 function InviteForm() {
   const params = useSearchParams();
   const router = useRouter();
@@ -35,17 +32,17 @@ function InviteForm() {
   return (
     <PortalAuthFrame title="Accept invitation" intro="Create your password to open the client portal.">
       <form onSubmit={onSubmit}>
-        <label className="block text-sm font-medium">
+        <label className="portal-field">
           Your name
-          <input className={fieldClass} value={name} onChange={(e) => setName(e.target.value)} />
+          <input value={name} onChange={(e) => setName(e.target.value)} />
         </label>
-        <label className="mt-4 block text-sm font-medium">
+        <label className="portal-field" style={{ marginTop: 14 }}>
           Password
-          <input className={fieldClass} type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} />
+          <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength={10} />
         </label>
-        <p className="mt-2 text-xs text-slate-500">Use at least 10 characters.</p>
-        {error ? <p className="mt-3 text-sm text-red-700">{error}</p> : null}
-        <button type="submit" className="mt-5 w-full rounded-md bg-[#0055FF] px-4 py-2.5 text-sm font-medium text-white">
+        <p className="portal-muted" style={{ marginTop: 8 }}>Use at least 10 characters.</p>
+        {error ? <p style={{ marginTop: 12, color: "#b42318", fontSize: 13 }}>{error}</p> : null}
+        <button type="submit" className="portal-btn portal-btn-primary" style={{ width: "100%", marginTop: 16, height: 40 }}>
           Open portal
         </button>
       </form>
@@ -55,7 +52,7 @@ function InviteForm() {
 
 export default function PortalInvitePage() {
   return (
-    <Suspense fallback={<main className="p-8 text-sm">Loading invitation...</main>}>
+    <Suspense fallback={<main className="portal-root" style={{ padding: 32 }}>Loading invitation...</main>}>
       <InviteForm />
     </Suspense>
   );

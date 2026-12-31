@@ -11,10 +11,10 @@ export async function requirePortalPage(propertyId?: string) {
     select: { status: true, orgId: true, role: true, org: { select: { status: true } } },
   });
   if (!user || user.status !== "active" || user.orgId !== session.orgId) {
-    redirect("/portal/login?expired=1");
+    redirect("/portal/login?disabled=1");
   }
   if (user.org.status === "suspended" || user.org.status === "archived") {
-    redirect("/portal/login?expired=1");
+    redirect("/portal/login?closed=1");
   }
   const home = await loadPortalHome({ ...session, role: user.role as typeof session.role }, propertyId);
   if (!home.org) redirect("/portal/login?expired=1");

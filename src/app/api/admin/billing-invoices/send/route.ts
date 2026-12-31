@@ -13,6 +13,7 @@ import {
 } from "@/lib/mail";
 import { SITE_URL } from "@/lib/company";
 import { ensureBillingCheckoutUrl } from "@/lib/admin/ensure-billing-checkout";
+import { notifyPortalUsers } from "@/lib/portal/notify";
 import type { BillingInvoiceData, BillingInvoiceStatus } from "@/lib/admin/billing-invoice-types";
 
 export const dynamic = "force-dynamic";
@@ -145,6 +146,26 @@ export async function POST(request: NextRequest) {
         },
       });
       await logBillingEvent(prisma, id, "sent", { to, kind });
+      const orgs = await prisma.customerOrg.findMany({
+        where: {
+          OR: [
+            { billingEmail: to },
+            { users: { some: { email: to } } },
+          ],
+        },
+        select: { id: true },
+      });
+      for (const org of orgs) {
+        await notifyPortalUsers({
+          orgId: org.id,
+          pref: "invoice",
+          roles: ["owner", "billing", "viewer"],
+          skipEmails: [to],
+          subject: `Invoice ${invoice.invoiceNumber} is ready`,
+          detail: `Invoice ${invoice.invoiceNumber} was sent. Open Billing to review or pay it.`,
+          href: `/portal/billing/${id}`,
+        });
+      }
       if (updated.projectId) {
         await prisma.activityLog.create({
           data: {

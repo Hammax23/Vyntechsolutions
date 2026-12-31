@@ -59,6 +59,13 @@ const CustomerPortalSection = dynamic(() => import("@/components/admin/CustomerP
   ),
 });
 
+const SeoApprovalsSection = dynamic(() => import("@/components/admin/SeoApprovalsSection"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center h-64 text-white/40 text-sm">Loading SEO approvals...</div>
+  ),
+});
+
 type AdminSection =
   | "quotes"
   | "projects"
@@ -68,6 +75,7 @@ type AdminSection =
   | "invoices"
   | "client_invoices"
   | "customer_portal"
+  | "seo_approvals"
   | "virtual_assistants";
 
 type AdminUserInfo = {
@@ -690,6 +698,14 @@ export default function AdminPage() {
             {sidebarOpen && <span className="text-sm font-medium">Client Portal</span>}
           </button>
           ) : null}
+          {canSection("seo_approvals") ? (
+          <button onClick={() => goSection("seo_approvals")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${activeSection === "seo_approvals" ? "bg-[#0055FF]/20 border-l-2 border-[#00B4FF] text-white" : "text-white/50 hover:text-white hover:bg-white/5"}`}>
+            <svg className={`w-5 h-5 ${activeSection === "seo_approvals" ? "text-[#00B4FF]" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5} d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+            </svg>
+            {sidebarOpen && <span className="text-sm font-medium">SEO Approvals</span>}
+          </button>
+          ) : null}
           {canSection("client_invoices") ? (
           <button onClick={() => goSection("client_invoices")} className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-all ${activeSection === "client_invoices" ? "bg-[#0055FF]/20 border-l-2 border-[#00B4FF] text-white" : "text-white/50 hover:text-white hover:bg-white/5"}`}>
             <svg className={`w-5 h-5 ${activeSection === "client_invoices" ? "text-[#00B4FF]" : ""}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -758,6 +774,8 @@ export default function AdminPage() {
                             ? "Client Invoice"
                             : activeSection === "customer_portal"
                               ? "Client Portal"
+                            : activeSection === "seo_approvals"
+                              ? "SEO Approvals"
                             : activeSection === "virtual_assistants"
                               ? "Virtual Assistants"
                             : "Company Expenses"}
@@ -777,6 +795,8 @@ export default function AdminPage() {
                             ? "Create, email PDF, Stripe pay links, and track status"
                             : activeSection === "customer_portal"
                               ? "Customer logins, ownership, handover, and transfers"
+                            : activeSection === "seo_approvals"
+                              ? "Review SEO reports before the customer can see them"
                             : "Salary slips & internal expense vouchers"}
                 </p>
               </div>
@@ -1160,6 +1180,9 @@ export default function AdminPage() {
           )}
           {activeSection === "customer_portal" && canSection("customer_portal") && (
             <CustomerPortalSection isOwner={adminUser?.role === "owner"} />
+          )}
+          {activeSection === "seo_approvals" && canSection("seo_approvals") && (
+            <SeoApprovalsSection isOwner={adminUser?.role === "owner"} />
           )}
         </div>
       </main>
